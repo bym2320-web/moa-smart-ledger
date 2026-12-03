@@ -9,16 +9,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
-    <!-- 체크카드/신용카드 문자(SMS) 자동 인식 권한 -->
-    <uses-permission android:name="android.permission.RECEIVE_SMS" />
-
     <!-- 카드 사용 직후 지출 입력 팝업을 다른 앱 위에 띄우기 위한 권한 -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
-
-    <uses-feature
-        android:name="android.hardware.telephony"
-        android:required="false" />
 
     <application
         android:allowBackup="true"
@@ -47,10 +39,8 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleInstance"
-            android:showOnLockScreen="true"
             android:taskAffinity=""
             android:theme="@style/Theme.MoaLedger.Popup"
-            android:turnScreenOn="true"
             android:windowSoftInputMode="stateVisible|adjustResize" />
 
         <!-- 휴대폰 상태창에 오늘 지출/수입 상시 표시 포그라운드 서비스 -->
@@ -64,7 +54,7 @@
                 android:value="persistent_daily_budget_status_bar" />
         </service>
 
-        <!-- 카드사/은행 앱 푸시 알림 실시간 자동 감지 서비스 -->
+        <!-- 카드사·은행·메시지·카카오톡 결제 알림 실시간 자동 감지 서비스 -->
         <service
             android:name=".service.CardNotificationListenerService"
             android:exported="true"
@@ -74,17 +64,6 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
-
-        <!-- 체크카드/신용카드 승인 SMS 문자 자동 감지 리시버 -->
-        <receiver
-            android:name=".service.CardSmsReceiver"
-            android:enabled="true"
-            android:exported="true"
-            android:permission="android.permission.BROADCAST_SMS">
-            <intent-filter android:priority="999">
-                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
-            </intent-filter>
-        </receiver>
 
         <!-- 재부팅 시 상태창 오늘 지출/수입 자동 복원 리시버 -->
         <receiver

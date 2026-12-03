@@ -21,11 +21,16 @@ class CardNotificationListenerService : NotificationListenerService() {
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
         val body = if (!bigText.isNullOrBlank()) bigText else text
 
+        val source = when (pkg) {
+            "com.samsung.android.messaging", "com.google.android.apps.messaging" -> "auto_sms"
+            else -> "auto_push"
+        }
+
         val event = CardTransactionParser.parse(
             title = title,
             body = body,
             packageName = pkg,
-            source = "auto_push"
+            source = source
         ) ?: return
 
         CardAlertNotifier.handleDetectedEvent(applicationContext, event)

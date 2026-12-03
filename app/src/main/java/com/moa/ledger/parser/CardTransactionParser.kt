@@ -43,7 +43,10 @@ object CardTransactionParser {
         "com.smg.spbs" to "새마을금고",
         "kr.co.cu.onbank" to "신협",
         "com.citibank.cardapp" to "씨티카드",
-        "com.scbank.ma30" to "SC제일은행"
+        "com.scbank.ma30" to "SC제일은행",
+        "com.samsung.android.messaging" to "문자(SMS)",
+        "com.google.android.apps.messaging" to "문자(SMS)",
+        "com.kakao.talk" to "카카오톡 알림톡"
     )
 
     private val IGNORE_KEYWORDS = listOf(

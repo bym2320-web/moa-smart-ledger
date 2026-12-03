@@ -549,13 +549,11 @@ function renderSettingsView() {
     setBadge("perm-listener", state.permissions.notificationListener, "허용됨 ✅", "권한 켜기");
     setBadge("perm-overlay", state.permissions.overlay, "허용됨 ✅", "권한 켜기");
     setBadge("perm-notif", state.permissions.notification, "허용됨 ✅", "권한 켜기");
-    setBadge("perm-sms", state.permissions.sms, "허용됨 ✅", "권한 켜기");
     document.getElementById("env-mode-badge").textContent = "Android 네이티브 연동 중";
   } else {
     setBadge("perm-listener", true, "시뮬레이션 ON", "설정");
     setBadge("perm-overlay", true, "시뮬레이션 ON", "설정");
     setBadge("perm-notif", true, "시뮬레이션 ON", "설정");
-    setBadge("perm-sms", true, "시뮬레이션 ON", "설정");
     document.getElementById("env-mode-badge").textContent = "웹 미리보기 / 시뮬레이터 모드";
   }
 }

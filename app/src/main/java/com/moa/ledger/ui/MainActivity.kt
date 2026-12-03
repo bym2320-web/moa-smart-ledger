@@ -131,13 +131,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun hasSmsPermission(): Boolean {
-        return ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.RECEIVE_SMS
-        ) == PackageManager.PERMISSION_GRANTED
-    }
-
     private fun canDrawOverlays(): Boolean {
         return Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
     }
@@ -248,18 +241,15 @@ class MainActivity : AppCompatActivity() {
                 put("notification", hasPostNotificationsPermission())
                 put("notificationListener", isNotificationListenerEnabled())
                 put("overlay", canDrawOverlays())
-                put("sms", hasSmsPermission())
             }.toString()
         }
 
         @JavascriptInterface
         fun requestRuntimePermissions() {
-            val perms = mutableListOf(Manifest.permission.RECEIVE_SMS)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                perms.add(Manifest.permission.POST_NOTIFICATIONS)
-            }
-            runOnUiThread {
-                requestPermissionLauncher.launch(perms.toTypedArray())
+                runOnUiThread {
+                    requestPermissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+                }
             }
         }
 

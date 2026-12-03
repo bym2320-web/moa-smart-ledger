@@ -118,9 +118,6 @@ object CardAlertNotifier {
                 pendingPopup
             )
 
-        // 잠금화면 등에서도 팝업으로 바로 연결될 수 있도록 FullScreenIntent 첨부
-        builder.setFullScreenIntent(pendingPopup, true)
-
         try {
             NotificationManagerCompat.from(context).notify(notificationId, builder.build())
         } catch (_: SecurityException) {
