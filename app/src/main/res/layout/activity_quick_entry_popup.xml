@@ -111,6 +111,7 @@
                 android:layout_height="50dp"
                 android:layout_marginTop="6dp"
                 android:background="@drawable/bg_input_field"
+                android:digits="0123456789,"
                 android:hint="0"
                 android:inputType="number"
                 android:paddingLeft="14dp"

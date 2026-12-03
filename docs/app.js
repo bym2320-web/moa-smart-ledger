@@ -70,6 +70,21 @@ function won(num) {
   return `${Number(num || 0).toLocaleString("ko-KR")}원`;
 }
 
+function formatNumberWithCommas(val) {
+  const digits = String(val ?? "").replace(/[^0-9]/g, "");
+  if (!digits) return "";
+  return Number(digits).toLocaleString("ko-KR");
+}
+
+function formatAmountInput(inputEl) {
+  const digits = String(inputEl.value || "").replace(/[^0-9]/g, "");
+  if (!digits) {
+    inputEl.value = "";
+    return;
+  }
+  inputEl.value = Number(digits).toLocaleString("ko-KR");
+}
+
 function shortWon(num) {
   if (num >= 10000) {
     const man = (num / 10000).toFixed(num % 10000 === 0 ? 0 : 1);
@@ -328,7 +343,7 @@ function renderHomeView() {
       <div class="empty-state">
         <div style="font-size:28px;margin-bottom:8px;">💳</div>
         아직 기록된 내역이 없어요.<br>
-        위 <strong>카드 결제 테스트</strong> 또는 우측 하단 <strong>+</strong> 버튼으로 추가해 보세요!
+        카드를 사용하면 자동으로 팝업이 뜨며, 우측 하단 <strong>+</strong> 버튼으로 직접 추가할 수도 있어요!
       </div>`;
     return;
   }
@@ -536,7 +551,7 @@ function renderSettingsView() {
   document.getElementById("toggle-auto-popup").checked = !!state.settings.autoPopupEnabled;
   document.getElementById("toggle-push-alert").checked = !!state.settings.pushAlertEnabled;
   document.getElementById("toggle-status-bar").checked = !!state.settings.statusBarEnabled;
-  document.getElementById("input-monthly-budget").value = state.settings.monthlyBudget || 1500000;
+  document.getElementById("input-monthly-budget").value = formatNumberWithCommas(state.settings.monthlyBudget || 1500000);
 
   const setBadge = (id, granted, labelOk, labelNeed) => {
     const el = document.getElementById(id);
@@ -703,7 +718,7 @@ function openAutoConfirmPopup(ev) {
   document.getElementById("modal-badge").textContent = "💳 카드 사용 자동 감지";
   document.getElementById("modal-card-sub").textContent = `${ev.paymentMethod} · ${ev.cardName}`;
   document.getElementById("modal-title").textContent = "어떤 지출인지 입력 후 저장할까요?";
-  document.getElementById("modal-amount").value = ev.amount;
+  document.getElementById("modal-amount").value = formatNumberWithCommas(ev.amount);
   document.getElementById("modal-merchant").value = ev.merchant;
   document.getElementById("modal-memo").value = "";
   document.getElementById("modal-payment").value = ev.paymentMethod || "체크카드";
@@ -728,7 +743,7 @@ function openEditModal(id) {
   document.getElementById("modal-badge").textContent = "✏️ 내역 수정";
   document.getElementById("modal-card-sub").textContent = tx.dateStr;
   document.getElementById("modal-title").textContent = "기록 수정 또는 삭제";
-  document.getElementById("modal-amount").value = tx.amount;
+  document.getElementById("modal-amount").value = formatNumberWithCommas(tx.amount);
   document.getElementById("modal-merchant").value = tx.merchant;
   document.getElementById("modal-memo").value = tx.memo || "";
   document.getElementById("modal-payment").value = tx.paymentMethod || "체크카드";
@@ -771,7 +786,7 @@ function syncModalTypeAndCats() {
 }
 
 function submitModal() {
-  const rawAmount = String(document.getElementById("modal-amount").value || "").replace(/,/g, "").trim();
+  const rawAmount = String(document.getElementById("modal-amount").value || "").replace(/[^0-9]/g, "").trim();
   const amount = parseInt(rawAmount, 10);
   if (!amount || amount <= 0) {
     showToast("금액을 정확히 입력해 주세요");
@@ -833,7 +848,8 @@ function handlePermissionAction(kind) {
 }
 
 function saveBudgetGoal() {
-  const val = parseInt(document.getElementById("input-monthly-budget").value, 10);
+  const raw = String(document.getElementById("input-monthly-budget").value || "").replace(/[^0-9]/g, "");
+  const val = parseInt(raw, 10);
   if (!val || val < 10000) {
     showToast("10,000원 이상의 월 예산을 입력해 주세요");
     return;
@@ -853,6 +869,45 @@ function exportJsonBackup() {
   a.click();
   URL.revokeObjectURL(url);
   showToast("가계부 백업 파일(JSON)을 저장했어요");
+}
+
+function importJsonBackup(event) {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(String(reader.result || "{}"));
+      const list = Array.isArray(parsed.transactions) ? parsed.transactions : (Array.isArray(parsed) ? parsed : []);
+      if (!list.length) {
+        showToast("불러올 거래 내역이 없는 파일이에요");
+        return;
+      }
+      let added = 0;
+      list.forEach(item => {
+        if (item && Number(item.amount) > 0) {
+          addTransactionRecord({
+            type: item.type === "income" ? "income" : "expense",
+            amount: Number(item.amount),
+            merchant: item.merchant || "복원 내역",
+            memo: item.memo || "",
+            category: item.category || "기타",
+            paymentMethod: item.paymentMethod || "체크카드",
+            cardName: item.cardName || "",
+            source: item.source || "manual",
+            timestamp: Number(item.timestamp) || Date.now(),
+            dateStr: item.dateStr || todayStr()
+          });
+          added++;
+        }
+      });
+      showToast(`총 ${added}건의 가계부 내역을 복원했어요 ✨`);
+    } catch (_) {
+      showToast("올바른 JSON 백업 파일이 아니에요");
+    }
+    event.target.value = "";
+  };
+  reader.readAsText(file);
 }
 
 function escapeHtml(str) {

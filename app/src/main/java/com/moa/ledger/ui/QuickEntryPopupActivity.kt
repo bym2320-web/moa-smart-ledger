@@ -5,6 +5,8 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.Button
@@ -19,6 +21,8 @@ import com.moa.ledger.data.LedgerDatabaseHelper
 import com.moa.ledger.data.Transaction
 import com.moa.ledger.parser.ParsedCardEvent
 import com.moa.ledger.service.CardAlertNotifier
+import java.text.NumberFormat
+import java.util.Locale
 
 class QuickEntryPopupActivity : AppCompatActivity() {
 
@@ -116,6 +120,30 @@ class QuickEntryPopupActivity : AppCompatActivity() {
         etMemo = findViewById(R.id.et_popup_memo)
         chipGroup = findViewById(R.id.chip_group_category)
 
+        // 숫자 입력 시 실시간 천 단위 콤마(,) 자동 표시
+        etAmount.addTextChangedListener(object : TextWatcher {
+            private var isFormatting = false
+
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                if (isFormatting) return
+                isFormatting = true
+                val digitsOnly = s?.toString()?.replace(Regex("[^0-9]"), "") ?: ""
+                val formatted = if (digitsOnly.isNotEmpty()) {
+                    val num = digitsOnly.toLongOrNull()
+                    if (num != null) NumberFormat.getNumberInstance(Locale.KOREA).format(num) else digitsOnly
+                } else {
+                    ""
+                }
+                if (s.toString() != formatted) {
+                    etAmount.setText(formatted)
+                    etAmount.setSelection(formatted.length)
+                }
+                isFormatting = false
+            }
+        })
+
         btnTypeExpense.setOnClickListener {
             selectedType = "expense"
             if (!expenseCategories.contains(selectedCategory)) {
@@ -161,7 +189,7 @@ class QuickEntryPopupActivity : AppCompatActivity() {
         tvCardInfo.text = "$paymentMethod · $cardName"
 
         if (amount > 0L) {
-            etAmount.setText(amount.toString())
+            etAmount.setText(NumberFormat.getNumberInstance(Locale.KOREA).format(amount))
         } else {
             etAmount.setText("")
         }

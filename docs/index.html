@@ -80,17 +80,6 @@
         </div>
       </section>
 
-      <!-- 카드 결제 시뮬레이터 빠른 테스트 배너 -->
-      <div class="sim-banner">
-        <div>
-          <div class="sim-banner-title">💳 체크카드 사용 시 자동 팝업 + 푸시 체험</div>
-          <div class="sim-banner-desc">카드 결제 알림과 지출 입력 팝업을 지금 바로 테스트해 보세요</div>
-        </div>
-        <button class="btn-mint-sm" onclick="simulateCardUsage('신한 체크카드', '체크카드', '스타벅스 강남점', 5500, 'expense', '카페/간식')">
-          결제 테스트
-        </button>
-      </div>
-
       <div class="filter-row">
         <h2 class="section-title">최근 거래 내역</h2>
         <div class="pill-group">
@@ -193,36 +182,6 @@
         </div>
       </div>
 
-      <!-- 카드 결제 시뮬레이터 -->
-      <div class="glass-card">
-        <h2 class="section-title">💳 카드 사용 실시간 테스트</h2>
-        <p style="font-size:12px;color:var(--text-secondary);margin-top:4px;">
-          버튼을 누르면 실제 카드 결제 감지 → 알람 푸시 → 메모 입력 팝업 → 상태창 갱신 흐름을 바로 확인할 수 있어요.
-        </p>
-        <div class="sim-grid">
-          <button class="sim-chip-btn" onclick="simulateCardUsage('신한 체크카드', '체크카드', '스타벅스 강남점', 5500, 'expense', '카페/간식')">
-            <div class="card-tag">체크카드</div>
-            <div class="shop-name">☕ 스타벅스</div>
-            <div class="price-val">-5,500원</div>
-          </button>
-          <button class="sim-chip-btn" onclick="simulateCardUsage('KB국민카드', '신용카드', '배달의민족', 23500, 'expense', '식비')">
-            <div class="card-tag">신용카드</div>
-            <div class="shop-name">🍗 배달의민족</div>
-            <div class="price-val">-23,500원</div>
-          </button>
-          <button class="sim-chip-btn" onclick="simulateCardUsage('카카오뱅크 체크', '체크카드', 'GS25 편의점', 7800, 'expense', '생활/마트')">
-            <div class="card-tag">체크카드</div>
-            <div class="shop-name">🛒 GS25 편의점</div>
-            <div class="price-val">-7,800원</div>
-          </button>
-          <button class="sim-chip-btn" onclick="simulateCardUsage('토스뱅크', '계좌이체', '보너스 입금', 120000, 'income', '부수입')">
-            <div class="card-tag">계좌 입금</div>
-            <div class="shop-name">💰 토스뱅크 입금</div>
-            <div class="price-val">+120,000원</div>
-          </button>
-        </div>
-      </div>
-
       <!-- Android 권한 체크리스트 -->
       <div class="glass-card">
         <h2 class="section-title" style="margin-bottom:6px;">휴대폰 필수 권한 설정 (3가지만 켜면 완료!)</h2>
@@ -254,11 +213,15 @@
         <h2 class="section-title">월 목표 예산 & 데이터 백업</h2>
         <label class="field-label" for="input-monthly-budget">이번 달 목표 지출 예산 (원)</label>
         <div style="display:flex;gap:8px;">
-          <input id="input-monthly-budget" type="number" class="field-input" value="1500000" />
+          <input id="input-monthly-budget" type="text" inputmode="numeric" class="field-input" value="1,500,000" oninput="formatAmountInput(this)" />
           <button class="btn-mint-sm" onclick="saveBudgetGoal()">저장</button>
         </div>
         <button class="btn-secondary" style="width:100%;margin-top:12px;" onclick="exportJsonBackup()">
           📦 가계부 데이터 JSON 백업 다운로드
+        </button>
+        <input id="import-json-input" type="file" accept=".json,application/json" style="display:none;" onchange="importJsonBackup(event)" />
+        <button class="btn-secondary" style="width:100%;margin-top:8px;" onclick="document.getElementById('import-json-input').click()">
+          📥 백업 파일 불러오기 (복원)
         </button>
       </div>
     </section>
@@ -302,7 +265,7 @@
       </div>
 
       <label class="field-label" for="modal-amount">금액 (원)</label>
-      <input id="modal-amount" type="number" class="field-input amount-lg" placeholder="0" />
+      <input id="modal-amount" type="text" inputmode="numeric" class="field-input amount-lg" placeholder="0" oninput="formatAmountInput(this)" />
 
       <label class="field-label" for="modal-merchant">사용처 / 가맹점</label>
       <input id="modal-merchant" type="text" class="field-input" placeholder="예: 스타벅스 강남점" />
