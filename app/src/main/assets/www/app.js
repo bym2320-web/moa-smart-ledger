@@ -20,6 +20,7 @@ const CATEGORY_META = {
 const EXPENSE_CATEGORIES = ["식비", "카페/간식", "교통", "쇼핑", "생활/마트", "의료/건강", "구독/통신", "문화/여가", "기타"];
 const INCOME_CATEGORIES = ["급여", "용돈", "금융수입", "부수입", "기타수입"];
 
+const APP_UI_VERSION = "v1.0.3";
 const isNative = () => typeof window.AndroidBridge !== "undefined" && window.AndroidBridge.isNativeAndroid();
 
 const STORAGE_TX_KEY = "moa_ledger_tx_v1";
@@ -560,16 +561,24 @@ function renderSettingsView() {
     el.textContent = granted ? labelOk : labelNeed;
   };
 
+  const verDesc = document.getElementById("ui-version-desc");
   if (isNative()) {
     setBadge("perm-listener", state.permissions.notificationListener, "허용됨 ✅", "권한 켜기");
     setBadge("perm-overlay", state.permissions.overlay, "허용됨 ✅", "권한 켜기");
     setBadge("perm-notif", state.permissions.notification, "허용됨 ✅", "권한 켜기");
-    document.getElementById("env-mode-badge").textContent = "Android 네이티브 연동 중";
+    const remoteOn = window.AndroidBridge.isRemoteAutoUpdateActive && window.AndroidBridge.isRemoteAutoUpdateActive();
+    document.getElementById("env-mode-badge").textContent = remoteOn ? "자동 업데이트 연동 중" : "오프라인 내장 모드";
+    if (verDesc) {
+      verDesc.textContent = remoteOn
+        ? `현재 ${APP_UI_VERSION} · 온라인 자동 업데이트 활성`
+        : `현재 ${APP_UI_VERSION} · 내장 화면 사용 중`;
+    }
   } else {
     setBadge("perm-listener", true, "시뮬레이션 ON", "설정");
     setBadge("perm-overlay", true, "시뮬레이션 ON", "설정");
     setBadge("perm-notif", true, "시뮬레이션 ON", "설정");
-    document.getElementById("env-mode-badge").textContent = "웹 미리보기 / 시뮬레이터 모드";
+    document.getElementById("env-mode-badge").textContent = "웹 미리보기 모드";
+    if (verDesc) verDesc.textContent = `현재 ${APP_UI_VERSION} · 웹 미리보기`;
   }
 }
 
@@ -908,6 +917,15 @@ function importJsonBackup(event) {
     event.target.value = "";
   };
   reader.readAsText(file);
+}
+
+function reloadLatestAppUi() {
+  if (isNative() && window.AndroidBridge.reloadLatestUi) {
+    showToast("최신 화면을 불러오는 중...");
+    window.AndroidBridge.reloadLatestUi();
+  } else {
+    location.reload();
+  }
 }
 
 function escapeHtml(str) {

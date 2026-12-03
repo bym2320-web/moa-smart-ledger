@@ -9,12 +9,17 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -34,8 +39,14 @@ import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
 
+    companion object {
+        private const val REMOTE_UI_URL = "https://bym2320-web.github.io/moa-smart-ledger/"
+        private const val LOCAL_FALLBACK_URL = "file:///android_asset/www/index.html"
+    }
+
     private lateinit var webView: WebView
     private lateinit var db: LedgerDatabaseHelper
+    private var usingFallback = false
 
     private val ledgerUpdateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -75,9 +86,41 @@ class MainActivity : AppCompatActivity() {
             loadWithOverviewMode = true
         }
         webView.webChromeClient = WebChromeClient()
-        webView.webViewClient = WebViewClient()
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): Boolean {
+                val url = request?.url?.toString() ?: return false
+                // 보안: 신뢰된 GitHub Pages 및 로컬 애셋만 WebView 내부 허용
+                return !(url.startsWith(REMOTE_UI_URL) || url.startsWith("file:///android_asset/"))
+            }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?
+            ) {
+                if (request?.isForMainFrame == true && !usingFallback) {
+                    loadLocalFallback()
+                }
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                errorResponse: WebResourceResponse?
+            ) {
+                if (request?.isForMainFrame == true &&
+                    (errorResponse?.statusCode ?: 200) >= 400 &&
+                    !usingFallback
+                ) {
+                    loadLocalFallback()
+                }
+            }
+        }
         webView.addJavascriptInterface(LedgerJsBridge(), "AndroidBridge")
-        webView.loadUrl("file:///android_asset/www/index.html")
+        loadLatestUi()
 
         if (db.isStatusBarEnabled()) {
             DailyStatusBarService.refresh(this)
@@ -100,6 +143,31 @@ class MainActivity : AppCompatActivity() {
         try {
             unregisterReceiver(ledgerUpdateReceiver)
         } catch (_: Exception) {
+        }
+    }
+
+    private fun isNetworkConnected(): Boolean {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    private fun loadLatestUi() {
+        if (isNetworkConnected()) {
+            usingFallback = false
+            webView.settings.cacheMode = WebSettings.LOAD_NO_CACHE
+            webView.loadUrl("$REMOTE_UI_URL?v=${System.currentTimeMillis() / 60000}")
+        } else {
+            loadLocalFallback()
+        }
+    }
+
+    private fun loadLocalFallback() {
+        usingFallback = true
+        runOnUiThread {
+            webView.settings.cacheMode = WebSettings.LOAD_DEFAULT
+            webView.loadUrl(LOCAL_FALLBACK_URL)
         }
     }
 
@@ -302,5 +370,16 @@ class MainActivity : AppCompatActivity() {
                 DailyStatusBarService.refresh(this@MainActivity)
             }
         }
+
+        @JavascriptInterface
+        fun reloadLatestUi() {
+            runOnUiThread {
+                webView.clearCache(true)
+                loadLatestUi()
+            }
+        }
+
+        @JavascriptInterface
+        fun isRemoteAutoUpdateActive(): Boolean = !usingFallback
     }
 }
