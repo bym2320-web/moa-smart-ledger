@@ -1,0 +1,23 @@
+{
+  "name": "MOA 스마트 가계부",
+  "short_name": "MOA 가계부",
+  "description": "체크카드·신용카드 자동 감지, 입력 전 팝업, 동시 알람 푸시, 상태창 오늘 지출/수입 상시 표시 가계부",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#070B16",
+  "theme_color": "#080D1A",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,209 @@
+package com.moa.ledger.data
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import org.json.JSONArray
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+class LedgerDatabaseHelper(context: Context) :
+    SQLiteOpenHelper(context.applicationContext, DB_NAME, null, DB_VERSION) {
+
+    companion object {
+        private const val DB_NAME = "moa_smart_ledger.db"
+        private const val DB_VERSION = 1
+        private const val TABLE_TX = "transactions"
+        private const val PREFS_NAME = "moa_ledger_prefs"
+        private const val KEY_MONTHLY_BUDGET = "monthly_budget"
+        private const val KEY_AUTO_POPUP = "auto_popup_enabled"
+        private const val KEY_PUSH_ALERT = "push_alert_enabled"
+        private const val KEY_STATUS_BAR = "status_bar_enabled"
+
+        @Volatile
+        private var instance: LedgerDatabaseHelper? = null
+
+        fun getInstance(context: Context): LedgerDatabaseHelper {
+            return instance ?: synchronized(this) {
+                instance ?: LedgerDatabaseHelper(context).also { instance = it }
+            }
+        }
+
+        fun formatDate(timestamp: Long): String {
+            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.KOREA)
+            return sdf.format(Date(timestamp))
+        }
+
+        fun todayDateStr(): String = formatDate(System.currentTimeMillis())
+    }
+
+    private val appContext = context.applicationContext
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE $TABLE_TX (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                type TEXT NOT NULL,
+                amount INTEGER NOT NULL,
+                merchant TEXT NOT NULL,
+                memo TEXT NOT NULL DEFAULT '',
+                category TEXT NOT NULL DEFAULT '기타',
+                payment_method TEXT NOT NULL DEFAULT '체크카드',
+                card_name TEXT NOT NULL DEFAULT '',
+                source TEXT NOT NULL DEFAULT 'manual',
+                timestamp INTEGER NOT NULL,
+                date_str TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX idx_tx_date ON $TABLE_TX(date_str)")
+        db.execSQL("CREATE INDEX idx_tx_timestamp ON $TABLE_TX(timestamp DESC)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        // Reserved for future schema migrations
+    }
+
+    fun insertTransaction(tx: Transaction): Long {
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put("type", tx.type)
+            put("amount", tx.amount)
+            put("merchant", tx.merchant)
+            put("memo", tx.memo)
+            put("category", tx.category)
+            put("payment_method", tx.paymentMethod)
+            put("card_name", tx.cardName)
+            put("source", tx.source)
+            put("timestamp", tx.timestamp)
+            put("date_str", tx.dateStr)
+        }
+        return db.insert(TABLE_TX, null, values)
+    }
+
+    fun updateTransaction(tx: Transaction): Int {
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put("type", tx.type)
+            put("amount", tx.amount)
+            put("merchant", tx.merchant)
+            put("memo", tx.memo)
+            put("category", tx.category)
+            put("payment_method", tx.paymentMethod)
+            put("card_name", tx.cardName)
+            put("date_str", tx.dateStr)
+        }
+        return db.update(TABLE_TX, values, "id = ?", arrayOf(tx.id.toString()))
+    }
+
+    fun deleteTransaction(id: Long): Int {
+        val db = writableDatabase
+        return db.delete(TABLE_TX, "id = ?", arrayOf(id.toString()))
+    }
+
+    fun getAllTransactions(): List<Transaction> {
+        val list = mutableListOf<Transaction>()
+        val db = readableDatabase
+        db.rawQuery(
+            "SELECT id, type, amount, merchant, memo, category, payment_method, card_name, source, timestamp, date_str FROM $TABLE_TX ORDER BY timestamp DESC",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                list.add(
+                    Transaction(
+                        id = cursor.getLong(0),
+                        type = cursor.getString(1),
+                        amount = cursor.getLong(2),
+                        merchant = cursor.getString(3),
+                        memo = cursor.getString(4),
+                        category = cursor.getString(5),
+                        paymentMethod = cursor.getString(6),
+                        cardName = cursor.getString(7),
+                        source = cursor.getString(8),
+                        timestamp = cursor.getLong(9),
+                        dateStr = cursor.getString(10)
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    fun getAllTransactionsJson(): String {
+        val arr = JSONArray()
+        for (tx in getAllTransactions()) {
+            arr.put(tx.toJson())
+        }
+        return arr.toString()
+    }
+
+    fun getTodaySummary(): DailySummary {
+        val today = todayDateStr()
+        var expense = 0L
+        var income = 0L
+        var count = 0
+        val db = readableDatabase
+        db.rawQuery(
+            "SELECT type, SUM(amount), COUNT(*) FROM $TABLE_TX WHERE date_str = ? GROUP BY type",
+            arrayOf(today)
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val type = cursor.getString(0)
+                val sum = cursor.getLong(1)
+                val cnt = cursor.getInt(2)
+                if (type == "income") {
+                    income += sum
+                } else {
+                    expense += sum
+                }
+                count += cnt
+            }
+        }
+        return DailySummary(
+            dateStr = today,
+            todayExpense = expense,
+            todayIncome = income,
+            todayCount = count
+        )
+    }
+
+    fun getMonthlyBudget(): Long {
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getLong(KEY_MONTHLY_BUDGET, 1_500_000L)
+    }
+
+    fun setMonthlyBudget(budget: Long) {
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putLong(KEY_MONTHLY_BUDGET, budget).apply()
+    }
+
+    fun isAutoPopupEnabled(): Boolean =
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_AUTO_POPUP, true)
+
+    fun setAutoPopupEnabled(enabled: Boolean) {
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_AUTO_POPUP, enabled).apply()
+    }
+
+    fun isPushAlertEnabled(): Boolean =
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_PUSH_ALERT, true)
+
+    fun setPushAlertEnabled(enabled: Boolean) {
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_PUSH_ALERT, enabled).apply()
+    }
+
+    fun isStatusBarEnabled(): Boolean =
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_STATUS_BAR, true)
+
+    fun setStatusBarEnabled(enabled: Boolean) {
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_STATUS_BAR, enabled).apply()
+    }
+}

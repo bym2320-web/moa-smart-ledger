@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MoaLedger" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/moa_mint</item>
+        <item name="colorPrimaryVariant">@color/moa_mint_dark</item>
+        <item name="colorOnPrimary">#071318</item>
+        <item name="colorSecondary">@color/moa_gold</item>
+        <item name="android:windowBackground">@color/moa_bg</item>
+        <item name="android:statusBarColor">@color/moa_bg</item>
+        <item name="android:navigationBarColor">@color/moa_bg</item>
+    </style>
+
+    <style name="Theme.MoaLedger.Popup" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/moa_mint</item>
+        <item name="colorAccent">@color/moa_mint</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.Dialog</item>
+    </style>
+</resources>

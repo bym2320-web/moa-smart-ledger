@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MOA 가계부</string>
+    <string name="notification_listener_label">MOA 가계부 카드 자동 인식</string>
+</resources>
