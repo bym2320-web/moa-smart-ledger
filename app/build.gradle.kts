@@ -15,7 +15,26 @@ android {
         versionName = "1.0.4"
     }
 
+    signingConfigs {
+        create("fixedDebug") {
+            val ksPath = System.getenv("MOA_KEYSTORE_PATH")
+            if (!ksPath.isNullOrBlank()) {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("MOA_KEYSTORE_PASSWORD") ?: ""
+                keyAlias = System.getenv("MOA_KEY_ALIAS") ?: ""
+                keyPassword = System.getenv("MOA_KEY_PASSWORD") ?: ""
+                storeType = "PKCS12"
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            val ksPath = System.getenv("MOA_KEYSTORE_PATH")
+            if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
+                signingConfig = signingConfigs.getByName("fixedDebug")
+            }
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

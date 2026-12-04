@@ -30,8 +30,24 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Prepare Fixed Signing Keystore
+        if: ${{ secrets.MOA_KEYSTORE_BASE64 != '' }}
+        env:
+          MOA_KEYSTORE_BASE64: ${{ secrets.MOA_KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$MOA_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "${RUNNER_TEMP}/moa-signing.p12"
+          echo "MOA_KEYSTORE_PATH=${RUNNER_TEMP}/moa-signing.p12" >> "$GITHUB_ENV"
+
       - name: Build Debug APK
+        env:
+          MOA_KEYSTORE_PASSWORD: ${{ secrets.MOA_KEYSTORE_PASSWORD }}
+          MOA_KEY_ALIAS: ${{ secrets.MOA_KEY_ALIAS }}
+          MOA_KEY_PASSWORD: ${{ secrets.MOA_KEY_PASSWORD }}
         run: gradle assembleDebug --stacktrace
+
+      - name: Verify APK Signing Certificate
+        run: |
+          keytool -printcert -jarfile app/build/outputs/apk/debug/app-debug.apk | head -n 10
 
       - name: Upload Installable APK Artifact
         uses: actions/upload-artifact@v4

@@ -12,6 +12,7 @@ captures/
 local.properties
 *.jks
 *.keystore
+*.p12
 
 # IDE
 .idea/
