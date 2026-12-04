@@ -1232,12 +1232,10 @@ function restoreFromAutoBackup() {
       restoreTransactionsFromJsonText(jsonText);
       return;
     }
-    // 앱을 삭제 후 재설치한 경우 안드로이드 보안 정책상 MOA_Ledger 폴더에서 1번 선택
-    showToast("MOA_Ledger 폴더의 moa_auto_backup.json을 선택해 주세요");
-    triggerImportJsonBackup();
+    showToast("아직 자동 백업된 내역이 없어요. 거래를 1건 이상 기록하면 자동 저장돼요.");
     return;
   }
-  triggerImportJsonBackup();
+  showToast("자동 백업 복원은 Android 앱에서 사용할 수 있어요");
 }
 
 function checkAutoRestoreOffer() {
@@ -1345,51 +1343,6 @@ function importJsonBackup(event) {
     event.target.value = "";
   };
   reader.readAsText(file);
-}
-
-function copyBackupJsonText() {
-  const data = JSON.stringify({ exportedAt: new Date().toISOString(), transactions: state.transactions }, null, 2);
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(data)
-      .then(() => showToast("백업 텍스트를 클립보드에 복사했어요 📋"))
-      .catch(() => fallbackCopyText(data));
-  } else {
-    fallbackCopyText(data);
-  }
-}
-
-function fallbackCopyText(text) {
-  const ta = document.createElement("textarea");
-  ta.value = text;
-  ta.style.position = "fixed";
-  ta.style.opacity = "0";
-  document.body.appendChild(ta);
-  ta.select();
-  try {
-    document.execCommand("copy");
-    showToast("백업 텍스트를 복사했어요 📋");
-  } catch (_) {
-    showToast("복사에 실패했어요");
-  }
-  document.body.removeChild(ta);
-}
-
-function openPasteRestoreModal() {
-  const ta = document.getElementById("paste-restore-textarea");
-  if (ta) ta.value = "";
-  const modal = document.getElementById("paste-restore-modal");
-  if (modal) modal.classList.add("open");
-}
-
-function closePasteRestoreModal() {
-  const modal = document.getElementById("paste-restore-modal");
-  if (modal) modal.classList.remove("open");
-}
-
-function submitPasteRestore() {
-  const ta = document.getElementById("paste-restore-textarea");
-  const ok = restoreTransactionsFromJsonText(ta ? ta.value : "");
-  if (ok) closePasteRestoreModal();
 }
 
 // Android Native -> WebView 백업 파일 불러오기 콜백

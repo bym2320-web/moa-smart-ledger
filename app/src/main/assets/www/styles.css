@@ -1107,14 +1107,6 @@ body {
   font-weight: 600;
 }
 
-.restore-textarea {
-  resize: vertical;
-  min-height: 140px;
-  font-size: 12.5px;
-  line-height: 1.5;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
-
 .cat-grid {
   display: flex;
   flex-wrap: wrap;
