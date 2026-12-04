@@ -10,7 +10,8 @@ data class ParsedCardEvent(
     val cardName: String,
     val suggestedCategory: String,
     val rawText: String,
-    val source: String          // "auto_push" or "auto_sms"
+    val source: String,         // "auto_push" or "auto_sms"
+    val packageName: String = ""
 )
 
 object CardTransactionParser {
@@ -66,8 +67,18 @@ object CardTransactionParser {
     private val AMOUNT_REGEX = Regex("""([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{3,9})\s*원""")
     private val KRW_AMOUNT_REGEX = Regex("""(?:KRW|₩)\s*([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{3,9})""", RegexOption.IGNORE_CASE)
 
-    private val recentEvents = ConcurrentHashMap<String, Long>()
-    private const val DEDUP_WINDOW_MS = 25_000L
+    private data class DedupRecord(
+        val timestamp: Long,
+        val normalizedMerchant: String,
+        val normalizedRaw: String,
+        val packageName: String
+    )
+
+    private val recentEvents = ConcurrentHashMap<String, MutableList<DedupRecord>>()
+    private val dedupLock = Any()
+    // 카드사 푸시 -> 은행 출금 알림 -> 카톡 알림톡 -> 문자(SMS) 지연 도착(최대 90~180초) 중복 방지
+    private const val CROSS_CHANNEL_DEDUP_WINDOW_MS = 90_000L
+    private const val SAME_MERCHANT_DEDUP_WINDOW_MS = 180_000L
 
     fun isKnownFinancePackage(packageName: String): Boolean {
         return KNOWN_FINANCE_PACKAGES.containsKey(packageName)
@@ -129,18 +140,60 @@ object CardTransactionParser {
             cardName = cardName,
             suggestedCategory = suggestedCategory,
             rawText = combined,
-            source = source
+            source = source,
+            packageName = packageName ?: ""
         )
+    }
+
+    private fun normalizeForDedup(text: String): String {
+        return text
+            .lowercase()
+            .replace("(주)", "")
+            .replace("주식회사", "")
+            .replace(Regex("""[^가-힣a-z0-9]"""), "")
     }
 
     fun isDuplicate(event: ParsedCardEvent): Boolean {
         val now = System.currentTimeMillis()
-        // 오래된 캐시 정리
-        recentEvents.entries.removeIf { now - it.value > DEDUP_WINDOW_MS }
+        val amountKey = "${event.type}|${event.amount}"
+        val normMerchant = normalizeForDedup(event.merchant)
+        val normRaw = normalizeForDedup(event.rawText).take(60)
 
-        val key = "${event.type}|${event.amount}|${event.merchant.take(10)}"
-        val prev = recentEvents.putIfAbsent(key, now)
-        return prev != null && (now - prev) <= DEDUP_WINDOW_MS
+        synchronized(dedupLock) {
+            // 만료된 캐시 정리
+            val iter = recentEvents.entries.iterator()
+            while (iter.hasNext()) {
+                val entry = iter.next()
+                entry.value.removeAll { now - it.timestamp > SAME_MERCHANT_DEDUP_WINDOW_MS }
+                if (entry.value.isEmpty()) iter.remove()
+            }
+
+            val history = recentEvents.getOrPut(amountKey) { mutableListOf() }
+            val duplicated = history.any { prev ->
+                val elapsed = now - prev.timestamp
+                // 1) 90초 이내 동일 타입 + 동일 금액 (카드앱/은행앱/문자/카톡 표기 차이 모두 차단)
+                if (elapsed <= CROSS_CHANNEL_DEDUP_WINDOW_MS) return@any true
+                // 2) 180초 이내 동일 원문 또는 유사 가맹점명 재전송 차단
+                if (normRaw.isNotEmpty() && normRaw == prev.normalizedRaw) return@any true
+                val sameMerchant = normMerchant.length >= 2 && prev.normalizedMerchant.length >= 2 &&
+                    (normMerchant.take(4) == prev.normalizedMerchant.take(4) ||
+                        normMerchant.contains(prev.normalizedMerchant) ||
+                        prev.normalizedMerchant.contains(normMerchant))
+                sameMerchant && elapsed <= SAME_MERCHANT_DEDUP_WINDOW_MS
+            }
+
+            if (duplicated) return true
+
+            history.add(
+                DedupRecord(
+                    timestamp = now,
+                    normalizedMerchant = normMerchant,
+                    normalizedRaw = normRaw,
+                    packageName = event.packageName
+                )
+            )
+            return false
+        }
     }
 
     private fun detectCardName(text: String, packageName: String?): String {
@@ -257,6 +310,8 @@ object CardTransactionParser {
                 .any { text.contains(it) } -> "의료/건강"
             listOf("넷플릭스", "유튜브", "멜론", "스포티파이", "쿠팡와우", "통신", "skt", "kt", "lgu", "구독", "apple", "google")
                 .any { text.contains(it) } -> "구독/통신"
+            listOf("데이트", "커플", "꽃집", "플라워", "포토부스", "인생네컷")
+                .any { text.contains(it) } -> "데이트"
             listOf("cgv", "메가박스", "롯데시네마", "영화", "노래방", "헬스", "필라테스", "여행", "호텔", "야놀자", "여기어때")
                 .any { text.contains(it) } -> "문화/여가"
             else -> "기타"

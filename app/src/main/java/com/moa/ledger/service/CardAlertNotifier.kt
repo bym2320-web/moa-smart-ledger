@@ -66,6 +66,8 @@ object CardAlertNotifier {
 
         ensureChannels(context)
         val db = LedgerDatabaseHelper.getInstance(context)
+        // 앱이 재시작된 뒤 지연 도착한 문자/카톡 중복 알림도 DB 기록으로 2차 차단
+        if (db.hasRecentAutoTransaction(event.type, event.amount, 120_000L)) return
 
         val popupIntent = QuickEntryPopupActivity.createIntent(context, event)
 
@@ -89,7 +91,8 @@ object CardAlertNotifier {
             if (!granted) return
         }
 
-        val notificationId = ALERT_NOTIFICATION_BASE_ID + ((System.currentTimeMillis() % 900).toInt())
+        val stableBucket = (("${event.type}|${event.amount}".hashCode() and 0x7fffffff) % 900)
+        val notificationId = ALERT_NOTIFICATION_BASE_ID + stableBucket
         val pendingPopup = PendingIntent.getActivity(
             context,
             notificationId,

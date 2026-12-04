@@ -94,6 +94,7 @@ class LedgerDatabaseHelper(context: Context) :
             put("category", tx.category)
             put("payment_method", tx.paymentMethod)
             put("card_name", tx.cardName)
+            put("timestamp", tx.timestamp)
             put("date_str", tx.dateStr)
         }
         return db.update(TABLE_TX, values, "id = ?", arrayOf(tx.id.toString()))
@@ -102,6 +103,17 @@ class LedgerDatabaseHelper(context: Context) :
     fun deleteTransaction(id: Long): Int {
         val db = writableDatabase
         return db.delete(TABLE_TX, "id = ?", arrayOf(id.toString()))
+    }
+
+    fun hasRecentAutoTransaction(type: String, amount: Long, withinMs: Long = 120_000L): Boolean {
+        val cutoff = System.currentTimeMillis() - withinMs
+        val db = readableDatabase
+        db.rawQuery(
+            "SELECT 1 FROM $TABLE_TX WHERE type = ? AND amount = ? AND source != 'manual' AND timestamp >= ? LIMIT 1",
+            arrayOf(type, amount.toString(), cutoff.toString())
+        ).use { cursor ->
+            return cursor.moveToFirst()
+        }
     }
 
     fun getAllTransactions(): List<Transaction> {

@@ -69,11 +69,12 @@ class QuickEntryPopupActivity : AppCompatActivity() {
     private var source: String = "auto_push"
 
     private val expenseCategories = listOf(
-        "식비", "카페/간식", "교통", "쇼핑", "생활/마트", "의료/건강", "구독/통신", "문화/여가", "기타"
+        "식비", "카페/간식", "데이트", "교통", "쇼핑", "생활/마트", "의료/건강", "구독/통신", "문화/여가", "기타"
     )
     private val incomeCategories = listOf(
         "급여", "용돈", "금융수입", "부수입", "기타수입"
     )
+    private var isSaved: Boolean = false
 
     private lateinit var tvBadge: TextView
     private lateinit var tvCardInfo: TextView
@@ -172,6 +173,7 @@ class QuickEntryPopupActivity : AppCompatActivity() {
     }
 
     private fun populateFromIntent(intent: Intent) {
+        isSaved = false
         selectedType = intent.getStringExtra(EXTRA_TYPE) ?: "expense"
         val amount = intent.getLongExtra(EXTRA_AMOUNT, 0L)
         val merchant = intent.getStringExtra(EXTRA_MERCHANT) ?: ""
@@ -249,6 +251,7 @@ class QuickEntryPopupActivity : AppCompatActivity() {
     }
 
     private fun saveAndClose() {
+        if (isSaved) return
         val rawAmount = etAmount.text.toString().replace(",", "").trim()
         val amount = rawAmount.toLongOrNull()
         if (amount == null || amount <= 0L) {
@@ -276,6 +279,7 @@ class QuickEntryPopupActivity : AppCompatActivity() {
             dateStr = LedgerDatabaseHelper.formatDate(now)
         )
 
+        isSaved = true
         LedgerDatabaseHelper.getInstance(this).insertTransaction(tx)
         CardAlertNotifier.notifyLedgerChanged(this)
 

@@ -3,6 +3,7 @@
 const CATEGORY_META = {
   "식비": { icon: "🍽️", color: "#FB7185" },
   "카페/간식": { icon: "☕", color: "#F5D08A" },
+  "데이트": { icon: "💕", color: "#F43F5E" },
   "교통": { icon: "🚇", color: "#60A5FA" },
   "쇼핑": { icon: "🛍️", color: "#C084FC" },
   "생활/마트": { icon: "🛒", color: "#34D399" },
@@ -17,10 +18,23 @@ const CATEGORY_META = {
   "기타수입": { icon: "💎", color: "#818CF8" }
 };
 
-const EXPENSE_CATEGORIES = ["식비", "카페/간식", "교통", "쇼핑", "생활/마트", "의료/건강", "구독/통신", "문화/여가", "기타"];
+const EXPENSE_CATEGORIES = ["식비", "카페/간식", "데이트", "교통", "쇼핑", "생활/마트", "의료/건강", "구독/통신", "문화/여가", "기타"];
 const INCOME_CATEGORIES = ["급여", "용돈", "금융수입", "부수입", "기타수입"];
 
-const APP_UI_VERSION = "v1.0.3";
+const APP_UI_VERSION = "v1.0.4";
+const STORAGE_SEEN_UPDATE_KEY = "moa_ledger_seen_update_version";
+const UPDATE_NOTICE = {
+  version: APP_UI_VERSION,
+  date: "2026-12-04",
+  title: "MOA 가계부 v1.0.4 업데이트 안내",
+  items: [
+    { tag: "카테고리", text: "지출 작성 카테고리에 '💕 데이트' 항목이 새로 추가되었어요." },
+    { tag: "날짜 지정", text: "지출·수입 기록 시 기본값은 오늘이지만 빠뜨린 다른 날짜도 지정해 저장할 수 있어요." },
+    { tag: "분석 강화", text: "분석 탭에서 카테고리별 지출 내역과 결제수단별 상세 내역을 바로 펼쳐 볼 수 있어요." },
+    { tag: "통합검색", text: "전체 기간에서 사용처·메모·카테고리·카드명으로 검색하고 지출 합계를 한 번에 확인해요." },
+    { tag: "중복방지", text: "카드사·은행·문자·카톡 동시 결제 알림이 여러 번 올라가지 않도록 중복 감지를 강화했어요." }
+  ]
+};
 const isNative = () => typeof window.AndroidBridge !== "undefined" && window.AndroidBridge.isNativeAndroid();
 
 const STORAGE_TX_KEY = "moa_ledger_tx_v1";
@@ -45,6 +59,13 @@ const state = {
   viewMonth: new Date().getMonth() + 1,
   filterType: "all", // all | expense | income
   selectedDate: formatDate(new Date()),
+  analyticsSelectedCat: undefined, // undefined = auto-open top category, null = all collapsed
+  analyticsSelectedMethod: null,
+  search: {
+    query: "",
+    type: "all", // all | expense | income
+    category: "all"
+  },
   modal: {
     mode: "manual", // manual | edit | auto_popup
     editId: null,
@@ -105,7 +126,9 @@ function buildDemoTransactions() {
   const d1a = dayOffset(1, 19, 40);
   const d1b = dayOffset(1, 14, 10);
   const d2a = dayOffset(2, 18, 5);
+  const d2b = dayOffset(2, 20, 15);
   const d3a = dayOffset(3, 10, 0);
+  const prevMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 22, 19, 30);
 
   return [
     {
@@ -133,6 +156,19 @@ function buildDemoTransactions() {
       source: "auto_push",
       timestamp: d0b.ts,
       dateStr: d0b.dateStr
+    },
+    {
+      id: 107,
+      type: "expense",
+      amount: 64000,
+      merchant: "성수 파스타 다이닝",
+      memo: "주말 저녁 데이트 코스",
+      category: "데이트",
+      paymentMethod: "신용카드",
+      cardName: "현대카드",
+      source: "auto_push",
+      timestamp: d2b.ts,
+      dateStr: d2b.dateStr
     },
     {
       id: 103,
@@ -185,6 +221,19 @@ function buildDemoTransactions() {
       source: "auto_sms",
       timestamp: d3a.ts,
       dateStr: d3a.dateStr
+    },
+    {
+      id: 108,
+      type: "expense",
+      amount: 28000,
+      merchant: "CGV 용산아이파크몰",
+      memo: "지난달 영화 데이트 + 팝콘",
+      category: "데이트",
+      paymentMethod: "체크카드",
+      cardName: "신한 체크카드",
+      source: "auto_push",
+      timestamp: prevMonthDate.getTime(),
+      dateStr: formatDate(prevMonthDate)
     }
   ];
 }
@@ -386,13 +435,16 @@ function renderHomeView() {
   }).join("");
 }
 
-function renderTxRow(tx) {
+function renderTxRow(tx, options = {}) {
   const meta = CATEGORY_META[tx.category] || { icon: "✨", color: "#94A3B8" };
   const isInc = tx.type === "income";
   const sign = isInc ? "+" : "-";
   const isAuto = tx.source === "auto_push" || tx.source === "auto_sms";
   const timeStr = tx.timestamp
     ? new Date(tx.timestamp).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })
+    : "";
+  const dateBadge = options.showDate && tx.dateStr
+    ? `<span class="tx-date-tag">${escapeHtml(tx.dateStr)}</span>`
     : "";
 
   return `
@@ -401,6 +453,7 @@ function renderTxRow(tx) {
       <div class="tx-body">
         <div class="tx-top">
           <span class="tx-merchant">${escapeHtml(tx.merchant || tx.category)}</span>
+          ${dateBadge}
           ${isAuto ? `<span class="tx-auto-tag">자동감지</span>` : ""}
         </div>
         ${tx.memo ? `<div class="tx-memo">📝 ${escapeHtml(tx.memo)}</div>` : ""}
@@ -455,16 +508,121 @@ function renderCalendarView() {
     : `<div class="empty-state">선택한 날짜에 기록된 내역이 없습니다.</div>`;
 }
 
+function renderSearchView() {
+  const query = (state.search.query || "").trim();
+  const qLower = query.toLowerCase();
+  const clearBtn = document.getElementById("global-search-clear");
+  if (clearBtn) clearBtn.style.display = query ? "grid" : "none";
+
+  // Type filter pills
+  document.querySelectorAll(".search-type-pill").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.searchType === state.search.type);
+  });
+
+  // Category filter chips
+  const catPool = state.search.type === "income"
+    ? INCOME_CATEGORIES
+    : (state.search.type === "expense" ? EXPENSE_CATEGORIES : [...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES]);
+  const usedCats = new Set(state.transactions.map(tx => tx.category));
+  const orderedCats = [...new Set([...catPool, ...Array.from(usedCats)])];
+  const catChipsEl = document.getElementById("search-cat-chips");
+  if (catChipsEl) {
+    catChipsEl.innerHTML = [
+      `<button type="button" class="cat-chip ${state.search.category === "all" ? "selected" : ""}" onclick="setSearchCategoryFilter('all')">전체 카테고리</button>`,
+      ...orderedCats.map(cat => {
+        const icon = (CATEGORY_META[cat] && CATEGORY_META[cat].icon) || "✨";
+        const sel = state.search.category === cat ? "selected" : "";
+        return `<button type="button" class="cat-chip ${sel}" onclick="setSearchCategoryFilter('${escapeJs(cat)}')">${icon} ${escapeHtml(cat)}</button>`;
+      })
+    ].join("");
+  }
+
+  // Filter across ALL transactions (all months)
+  const matched = state.transactions
+    .filter(tx => {
+      if (state.search.type !== "all" && tx.type !== state.search.type) return false;
+      if (state.search.category !== "all" && tx.category !== state.search.category) return false;
+      if (!qLower) return true;
+      const haystack = [
+        tx.merchant,
+        tx.memo,
+        tx.category,
+        tx.paymentMethod,
+        tx.cardName,
+        tx.dateStr,
+        String(tx.amount || ""),
+        won(tx.amount)
+      ].join(" ").toLowerCase();
+      return haystack.includes(qLower);
+    })
+    .sort((a, b) => {
+      const dateCmp = String(b.dateStr || "").localeCompare(String(a.dateStr || ""));
+      if (dateCmp !== 0) return dateCmp;
+      return (b.timestamp || 0) - (a.timestamp || 0);
+    });
+
+  let sumExp = 0;
+  let sumInc = 0;
+  matched.forEach(tx => {
+    if (tx.type === "income") sumInc += Number(tx.amount || 0);
+    else sumExp += Number(tx.amount || 0);
+  });
+
+  const countEl = document.getElementById("search-result-count");
+  const filterLabelEl = document.getElementById("search-active-filter-label");
+  const expEl = document.getElementById("search-total-exp");
+  const incEl = document.getElementById("search-total-inc");
+  const listEl = document.getElementById("search-result-list");
+
+  if (countEl) countEl.textContent = `검색 결과 ${matched.length}건`;
+  if (expEl) expEl.textContent = won(sumExp);
+  if (incEl) incEl.textContent = won(sumInc);
+
+  if (filterLabelEl) {
+    const parts = [];
+    if (query) parts.push(`"${query}"`);
+    if (state.search.category !== "all") parts.push(state.search.category);
+    if (state.search.type === "expense") parts.push("지출만");
+    else if (state.search.type === "income") parts.push("수입만");
+    filterLabelEl.textContent = parts.length ? parts.join(" · ") : "전체 기간 내역";
+  }
+
+  if (!listEl) return;
+  if (matched.length === 0) {
+    listEl.innerHTML = `
+      <div class="empty-state">
+        <div style="font-size:26px;margin-bottom:8px;">🔎</div>
+        조건에 맞는 거래 내역이 없어요.<br>
+        다른 키워드나 카테고리로 다시 검색해 보세요.
+      </div>`;
+    return;
+  }
+
+  listEl.innerHTML = `<div class="day-card">${matched.map(tx => renderTxRow(tx, { showDate: true })).join("")}</div>`;
+}
+
 function renderAnalyticsView() {
   const monthTx = getMonthTransactions(state.viewYear, state.viewMonth);
-  const expTx = monthTx.filter(tx => tx.type !== "income");
+  const expTx = monthTx
+    .filter(tx => tx.type !== "income")
+    .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
   const totalExp = expTx.reduce((acc, tx) => acc + Number(tx.amount), 0);
 
   const byCat = {};
+  const byCatItems = {};
   expTx.forEach(tx => {
-    byCat[tx.category] = (byCat[tx.category] || 0) + Number(tx.amount);
+    const cat = tx.category || "기타";
+    byCat[cat] = (byCat[cat] || 0) + Number(tx.amount);
+    if (!byCatItems[cat]) byCatItems[cat] = [];
+    byCatItems[cat].push(tx);
   });
   const sortedCats = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
+
+  if (state.analyticsSelectedCat === undefined && sortedCats.length > 0) {
+    state.analyticsSelectedCat = sortedCats[0][0];
+  } else if (state.analyticsSelectedCat && !byCat[state.analyticsSelectedCat]) {
+    state.analyticsSelectedCat = sortedCats.length > 0 ? sortedCats[0][0] : null;
+  }
 
   document.getElementById("donut-total-val").textContent = won(totalExp);
 
@@ -490,36 +648,89 @@ function renderAnalyticsView() {
     ? sortedCats.slice(0, 5).map(([cat, val]) => {
         const pct = totalExp > 0 ? Math.round((val / totalExp) * 100) : 0;
         const color = (CATEGORY_META[cat] && CATEGORY_META[cat].color) || "#34D399";
+        const isActive = state.analyticsSelectedCat === cat;
         return `
-          <div class="legend-item">
+          <div class="legend-item clickable ${isActive ? "active" : ""}" onclick="toggleAnalyticsCategory('${escapeJs(cat)}', true)">
             <div class="legend-left">
               <span class="legend-dot" style="background:${color}"></span>
-              <span>${cat}</span>
+              <span>${escapeHtml(cat)}</span>
             </div>
             <strong>${pct}% · ${shortWon(val)}</strong>
           </div>`;
       }).join("")
     : `<div style="color:var(--text-muted);font-size:12.5px;">이번 달 지출 데이터가 아직 없어요.</div>`;
 
-  // Payment method breakdown
+  // Category detailed breakdown (expandable list)
+  const catBadge = document.getElementById("analytics-cat-count-badge");
+  if (catBadge) {
+    catBadge.textContent = sortedCats.length ? `총 ${sortedCats.length}개 카테고리` : "내역 없음";
+  }
+
+  const catBreakdownEl = document.getElementById("analytics-cat-breakdown");
+  if (catBreakdownEl) {
+    catBreakdownEl.innerHTML = sortedCats.length
+      ? sortedCats.map(([cat, val]) => {
+          const items = byCatItems[cat] || [];
+          const pct = totalExp > 0 ? Math.round((val / totalExp) * 100) : 0;
+          const meta = CATEGORY_META[cat] || { icon: "✨", color: "#34D399" };
+          const expanded = state.analyticsSelectedCat === cat;
+          return `
+            <div class="breakdown-group ${expanded ? "expanded" : ""}">
+              <button type="button" class="breakdown-trigger" onclick="toggleAnalyticsCategory('${escapeJs(cat)}')">
+                <div class="breakdown-head">
+                  <div class="breakdown-name">
+                    <span>${meta.icon}</span>
+                    <span>${escapeHtml(cat)}</span>
+                    <span class="breakdown-count">${items.length}건</span>
+                  </div>
+                  <div class="breakdown-amount-wrap">
+                    <span>${won(val)} (${pct}%)</span>
+                    <span class="breakdown-chevron">▾</span>
+                  </div>
+                </div>
+                <div class="progress-track">
+                  <div class="progress-fill" style="width:${pct}%;background:${meta.color};"></div>
+                </div>
+              </button>
+              ${expanded ? `<div class="breakdown-items">${items.map(tx => renderTxRow(tx, { showDate: true })).join("")}</div>` : ""}
+            </div>`;
+        }).join("")
+      : `<div class="empty-state" style="padding:24px 16px;">이번 달 카테고리별 지출 내역이 아직 없어요.</div>`;
+  }
+
+  // Payment method breakdown (also clickable to view items!)
   const byMethod = { "체크카드": 0, "신용카드": 0, "계좌이체": 0, "현금": 0 };
+  const byMethodItems = { "체크카드": [], "신용카드": [], "계좌이체": [], "현금": [] };
   expTx.forEach(tx => {
     const m = tx.paymentMethod || "체크카드";
     byMethod[m] = (byMethod[m] || 0) + Number(tx.amount);
+    if (!byMethodItems[m]) byMethodItems[m] = [];
+    byMethodItems[m].push(tx);
   });
 
   document.getElementById("payment-method-bars").innerHTML = Object.entries(byMethod)
     .map(([method, val]) => {
+      const items = byMethodItems[method] || [];
       const pct = totalExp > 0 ? Math.round((val / totalExp) * 100) : 0;
+      const expanded = state.analyticsSelectedMethod === method && items.length > 0;
       return `
-        <div style="margin-bottom:12px;">
-          <div class="budget-row" style="margin-bottom:5px;">
-            <span>${method}</span>
-            <strong>${won(val)} (${pct}%)</strong>
-          </div>
-          <div class="progress-track">
-            <div class="progress-fill" style="width:${pct}%"></div>
-          </div>
+        <div class="breakdown-group ${expanded ? "expanded" : ""}">
+          <button type="button" class="breakdown-trigger" onclick="toggleAnalyticsMethod('${escapeJs(method)}')">
+            <div class="breakdown-head">
+              <div class="breakdown-name">
+                <span>${escapeHtml(method)}</span>
+                <span class="breakdown-count">${items.length}건</span>
+              </div>
+              <div class="breakdown-amount-wrap">
+                <span>${won(val)} (${pct}%)</span>
+                ${items.length > 0 ? `<span class="breakdown-chevron">▾</span>` : ""}
+              </div>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" style="width:${pct}%"></div>
+            </div>
+          </button>
+          ${expanded ? `<div class="breakdown-items">${items.map(tx => renderTxRow(tx, { showDate: true })).join("")}</div>` : ""}
         </div>`;
     }).join("");
 
@@ -587,6 +798,7 @@ function renderAll() {
   renderHeader();
   renderHomeView();
   renderCalendarView();
+  renderSearchView();
   renderAnalyticsView();
   renderSettingsView();
 }
@@ -600,6 +812,62 @@ function switchTab(tab) {
     btn.classList.toggle("active", btn.dataset.tab === tab);
   });
   renderAll();
+}
+
+function openSearchTab() {
+  switchTab("search");
+  setTimeout(() => {
+    const input = document.getElementById("global-search-input");
+    if (input) input.focus();
+  }, 80);
+}
+
+function onSearchInputChange(value) {
+  state.search.query = value;
+  renderSearchView();
+}
+
+function clearGlobalSearch() {
+  state.search.query = "";
+  const input = document.getElementById("global-search-input");
+  if (input) {
+    input.value = "";
+    input.focus();
+  }
+  renderSearchView();
+}
+
+function setSearchTypeFilter(type) {
+  state.search.type = type;
+  if (type === "income" && state.search.category !== "all" && !INCOME_CATEGORIES.includes(state.search.category)) {
+    state.search.category = "all";
+  } else if (type === "expense" && state.search.category !== "all" && !EXPENSE_CATEGORIES.includes(state.search.category)) {
+    state.search.category = "all";
+  }
+  renderSearchView();
+}
+
+function setSearchCategoryFilter(cat) {
+  state.search.category = cat;
+  renderSearchView();
+}
+
+function toggleAnalyticsCategory(cat, scrollIntoView = false) {
+  if (scrollIntoView) {
+    state.analyticsSelectedCat = cat;
+  } else {
+    state.analyticsSelectedCat = state.analyticsSelectedCat === cat ? null : cat;
+  }
+  renderAnalyticsView();
+  if (scrollIntoView) {
+    const el = document.getElementById("analytics-cat-breakdown");
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+}
+
+function toggleAnalyticsMethod(method) {
+  state.analyticsSelectedMethod = state.analyticsSelectedMethod === method ? null : method;
+  renderAnalyticsView();
 }
 
 function changeMonth(delta) {
@@ -702,8 +970,9 @@ function openManualModal() {
     paymentMethod: "체크카드"
   };
   document.getElementById("modal-badge").textContent = "✍️ 직접 가계부 기록";
-  document.getElementById("modal-card-sub").textContent = todayStr();
+  document.getElementById("modal-card-sub").textContent = "직접 입력";
   document.getElementById("modal-title").textContent = "새 지출 / 수입 기록하기";
+  document.getElementById("modal-date").value = todayStr();
   document.getElementById("modal-amount").value = "";
   document.getElementById("modal-merchant").value = "";
   document.getElementById("modal-memo").value = "";
@@ -727,6 +996,7 @@ function openAutoConfirmPopup(ev) {
   document.getElementById("modal-badge").textContent = "💳 카드 사용 자동 감지";
   document.getElementById("modal-card-sub").textContent = `${ev.paymentMethod} · ${ev.cardName}`;
   document.getElementById("modal-title").textContent = "어떤 지출인지 입력 후 저장할까요?";
+  document.getElementById("modal-date").value = todayStr();
   document.getElementById("modal-amount").value = formatNumberWithCommas(ev.amount);
   document.getElementById("modal-merchant").value = ev.merchant;
   document.getElementById("modal-memo").value = "";
@@ -752,6 +1022,7 @@ function openEditModal(id) {
   document.getElementById("modal-badge").textContent = "✏️ 내역 수정";
   document.getElementById("modal-card-sub").textContent = tx.dateStr;
   document.getElementById("modal-title").textContent = "기록 수정 또는 삭제";
+  document.getElementById("modal-date").value = tx.dateStr || todayStr();
   document.getElementById("modal-amount").value = formatNumberWithCommas(tx.amount);
   document.getElementById("modal-merchant").value = tx.merchant;
   document.getElementById("modal-memo").value = tx.memo || "";
@@ -805,9 +1076,21 @@ function submitModal() {
   const merchant = document.getElementById("modal-merchant").value.trim() || (state.modal.type === "income" ? "수입 내역" : "지출 내역");
   const memo = document.getElementById("modal-memo").value.trim();
   const paymentMethod = document.getElementById("modal-payment").value;
+  const selectedDateStr = (document.getElementById("modal-date").value || "").trim() || todayStr();
+  const buildTimestampForDate = (dateStr, fallbackTs) => {
+    if (dateStr === todayStr()) return fallbackTs || Date.now();
+    const parts = dateStr.split("-").map(Number);
+    if (parts.length === 3 && !parts.some(Number.isNaN)) {
+      return new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0).getTime();
+    }
+    return fallbackTs || Date.now();
+  };
 
   if (state.modal.mode === "edit" && state.modal.editId != null) {
     const prev = state.transactions.find(t => t.id === state.modal.editId);
+    const nextTs = prev && prev.dateStr === selectedDateStr
+      ? prev.timestamp
+      : buildTimestampForDate(selectedDateStr, prev && prev.timestamp);
     updateTransactionRecord({
       ...prev,
       type: state.modal.type,
@@ -815,11 +1098,13 @@ function submitModal() {
       merchant,
       memo,
       category: state.modal.category,
-      paymentMethod
+      paymentMethod,
+      dateStr: selectedDateStr,
+      timestamp: nextTs
     });
     showToast("내역이 수정되었어요 ✨");
   } else {
-    const now = Date.now();
+    const now = buildTimestampForDate(selectedDateStr, Date.now());
     addTransactionRecord({
       type: state.modal.type,
       amount,
@@ -830,9 +1115,12 @@ function submitModal() {
       cardName: state.modal.cardName || paymentMethod,
       source: state.modal.source || "manual",
       timestamp: now,
-      dateStr: todayStr()
+      dateStr: selectedDateStr
     });
-    showToast("가계부 & 상태창에 반영되었어요 ✨");
+    const dateNotice = selectedDateStr === todayStr()
+      ? "가계부 & 상태창에 반영되었어요 ✨"
+      : `${selectedDateStr} 날짜로 기록되었어요 ✨`;
+    showToast(dateNotice);
   }
   closeModal();
 }
@@ -936,6 +1224,42 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
+function escapeJs(str) {
+  return String(str || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+}
+
+/* Update Notice Modal (shown once per version update) */
+function openUpdateNoticeModal(force = false) {
+  const modal = document.getElementById("update-notice-modal");
+  if (!modal) return;
+  if (!force) {
+    try {
+      const seen = localStorage.getItem(STORAGE_SEEN_UPDATE_KEY);
+      if (seen === UPDATE_NOTICE.version) return;
+    } catch (_) {}
+  }
+
+  document.getElementById("update-notice-badge").textContent = `🎉 ${UPDATE_NOTICE.version} 업데이트`;
+  document.getElementById("update-notice-date").textContent = UPDATE_NOTICE.date;
+  document.getElementById("update-notice-title").textContent = UPDATE_NOTICE.title;
+  document.getElementById("update-notice-list").innerHTML = UPDATE_NOTICE.items
+    .map(item => `
+      <li class="update-notice-item">
+        <span class="update-item-tag">${escapeHtml(item.tag)}</span>
+        <span>${escapeHtml(item.text)}</span>
+      </li>`)
+    .join("");
+  modal.classList.add("open");
+}
+
+function dismissUpdateNotice() {
+  const modal = document.getElementById("update-notice-modal");
+  if (modal) modal.classList.remove("open");
+  try {
+    localStorage.setItem(STORAGE_SEEN_UPDATE_KEY, UPDATE_NOTICE.version);
+  } catch (_) {}
+}
+
 let toastTimer = null;
 function showToast(msg) {
   const el = document.getElementById("toast");
@@ -954,4 +1278,5 @@ window.onNativeLedgerUpdated = function () {
 document.addEventListener("DOMContentLoaded", () => {
   loadData();
   renderAll();
+  setTimeout(() => openUpdateNoticeModal(false), 280);
 });

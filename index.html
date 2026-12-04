@@ -42,10 +42,15 @@
           <div class="brand-sub">카드 사용 자동 감지 · 스마트 머니</div>
         </div>
       </div>
-      <div class="month-switcher">
-        <button class="month-btn" onclick="changeMonth(-1)" aria-label="이전 달">‹</button>
-        <span id="month-label" class="month-label">2026년 12월</span>
-        <button class="month-btn" onclick="changeMonth(1)" aria-label="다음 달">›</button>
+      <div class="header-right">
+        <button class="header-search-btn" onclick="openSearchTab()" aria-label="통합검색" title="통합검색">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        </button>
+        <div class="month-switcher">
+          <button class="month-btn" onclick="changeMonth(-1)" aria-label="이전 달">‹</button>
+          <span id="month-label" class="month-label">2026년 12월</span>
+          <button class="month-btn" onclick="changeMonth(1)" aria-label="다음 달">›</button>
+        </div>
       </div>
     </header>
 
@@ -113,10 +118,57 @@
       <div id="calendar-selected-list"></div>
     </section>
 
+    <!-- 2.5 통합검색 뷰 -->
+    <section id="view-search" class="view-section">
+      <div class="glass-card search-hero-card">
+        <div class="search-top-head">
+          <h2 class="section-title">통합검색</h2>
+          <span class="search-scope-badge">전체 기간</span>
+        </div>
+        <div class="search-input-wrap">
+          <svg class="search-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <input id="global-search-input" type="search" class="search-input" placeholder="사용처, 메모, 카테고리, 카드명 검색..." oninput="onSearchInputChange(this.value)" />
+          <button id="global-search-clear" type="button" class="search-clear-btn" style="display:none;" onclick="clearGlobalSearch()" aria-label="검색어 지우기">✕</button>
+        </div>
+
+        <div class="search-filter-bar">
+          <div class="pill-group">
+            <button class="filter-pill search-type-pill active" data-search-type="all" onclick="setSearchTypeFilter('all')">전체</button>
+            <button class="filter-pill search-type-pill" data-search-type="expense" onclick="setSearchTypeFilter('expense')">지출</button>
+            <button class="filter-pill search-type-pill" data-search-type="income" onclick="setSearchTypeFilter('income')">수입</button>
+          </div>
+        </div>
+
+        <div id="search-cat-chips" class="h-scroll-chips"></div>
+      </div>
+
+      <div id="search-summary-card" class="glass-card search-summary-card">
+        <div class="search-summary-row">
+          <span id="search-result-count" class="search-count-label">검색 결과 0건</span>
+          <span id="search-active-filter-label" class="search-hint-label">전체 내역</span>
+        </div>
+        <div class="search-totals-grid">
+          <div class="mini-stat">
+            <div class="mini-stat-label">검색된 지출 합계</div>
+            <div id="search-total-exp" class="mini-stat-val exp">0원</div>
+          </div>
+          <div class="mini-stat">
+            <div class="mini-stat-label">검색된 수입 합계</div>
+            <div id="search-total-inc" class="mini-stat-val inc">0원</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="search-result-list"></div>
+    </section>
+
     <!-- 3. 지출 분석 뷰 -->
     <section id="view-analytics" class="view-section">
       <div class="glass-card">
-        <h2 class="section-title">카테고리별 지출 비중</h2>
+        <div class="analytics-card-head">
+          <h2 class="section-title">카테고리별 지출 비중</h2>
+          <span class="analytics-hint">눌러서 상세 보기</span>
+        </div>
         <div class="donut-wrap">
           <div class="donut-svg-box">
             <svg id="donut-svg" width="146" height="146" viewBox="0 0 146 146"></svg>
@@ -130,7 +182,18 @@
       </div>
 
       <div class="glass-card">
-        <h2 class="section-title" style="margin-bottom:14px;">결제 수단별 지출</h2>
+        <div class="analytics-card-head">
+          <h2 class="section-title">카테고리별 지출 내역</h2>
+          <span id="analytics-cat-count-badge" class="analytics-hint">항목 선택</span>
+        </div>
+        <div id="analytics-cat-breakdown"></div>
+      </div>
+
+      <div class="glass-card">
+        <div class="analytics-card-head">
+          <h2 class="section-title">결제 수단별 지출</h2>
+          <span class="analytics-hint">눌러서 상세 보기</span>
+        </div>
         <div id="payment-method-bars"></div>
       </div>
 
@@ -227,12 +290,15 @@
 
       <!-- 화면 자동 업데이트 정보 -->
       <div class="glass-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
           <div>
             <div class="setting-title">✨ 화면 자동 업데이트</div>
-            <div id="ui-version-desc" class="setting-desc">버전 v1.0.3 · 앱 실행 시 최신 화면 자동 반영</div>
+            <div id="ui-version-desc" class="setting-desc">버전 v1.0.4 · 앱 실행 시 최신 화면 자동 반영</div>
           </div>
-          <button class="btn-mint-sm" onclick="reloadLatestAppUi()">새로고침</button>
+          <div style="display:flex;gap:6px;flex-shrink:0;">
+            <button class="btn-outline-sm" onclick="openUpdateNoticeModal(true)">공지 보기</button>
+            <button class="btn-mint-sm" onclick="reloadLatestAppUi()">새로고침</button>
+          </div>
         </div>
       </div>
     </section>
@@ -250,6 +316,10 @@
     <button class="nav-item" data-tab="calendar" onclick="switchTab('calendar')">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
       <span>달력</span>
+    </button>
+    <button class="nav-item" data-tab="search" onclick="switchTab('search')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <span>검색</span>
     </button>
     <button class="nav-item" data-tab="analytics" onclick="switchTab('analytics')">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12A9 9 0 1 1 12 3v9h9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15V3.5z"/></svg>
@@ -274,6 +344,9 @@
         <button id="modal-type-exp" type="button" class="type-btn active exp" onclick="setModalType('expense')">지출</button>
         <button id="modal-type-inc" type="button" class="type-btn" onclick="setModalType('income')">수입</button>
       </div>
+
+      <label class="field-label" for="modal-date">날짜 (기본값: 오늘 · 다른 날 지정 가능)</label>
+      <input id="modal-date" type="date" class="field-input date-input" />
 
       <label class="field-label" for="modal-amount">금액 (원)</label>
       <input id="modal-amount" type="text" inputmode="numeric" class="field-input amount-lg" placeholder="0" oninput="formatAmountInput(this)" />
@@ -301,6 +374,22 @@
       </div>
       <button id="modal-delete-btn" type="button" class="btn-danger-outline" style="display:none;" onclick="deleteCurrentEdit()">
         이 내역 삭제하기
+      </button>
+    </div>
+  </div>
+
+  <!-- 업데이트 공지 모달 (버전별 1회 자동 표시) -->
+  <div id="update-notice-modal" class="modal-backdrop" onclick="if (event.target === this) dismissUpdateNotice()">
+    <div class="modal-card update-modal-card">
+      <div class="modal-top-row">
+        <span id="update-notice-badge" class="auto-badge">🎉 업데이트 안내</span>
+        <span id="update-notice-date" style="font-size:12px;color:var(--text-secondary);">2026-12-04</span>
+      </div>
+      <h3 id="update-notice-title" class="modal-title">새 버전이 적용되었어요</h3>
+      <p class="update-notice-sub">이번 업데이트에서 달라진 점을 한눈에 확인해 보세요.</p>
+      <ul id="update-notice-list" class="update-notice-list"></ul>
+      <button type="button" class="btn-primary" style="width:100%;margin-top:16px;" onclick="dismissUpdateNotice()">
+        확인했어요 (이번 버전 다시 보지 않기)
       </button>
     </div>
   </div>
