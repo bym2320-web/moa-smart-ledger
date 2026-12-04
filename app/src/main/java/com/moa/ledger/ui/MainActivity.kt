@@ -14,6 +14,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
@@ -30,6 +31,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import com.moa.ledger.R
+import com.moa.ledger.data.AutoBackupManager
 import com.moa.ledger.data.LedgerDatabaseHelper
 import com.moa.ledger.data.Transaction
 import com.moa.ledger.parser.CardTransactionParser
@@ -81,9 +83,9 @@ class MainActivity : AppCompatActivity() {
 
     // Android 네이티브 백업 파일 불러오기 (OpenDocument -> UTF-8 JSON 직접 전달)
     private val importBackupLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri == null) return@registerForActivityResult
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data ?: return@registerForActivityResult
         try {
             val text = contentResolver.openInputStream(uri)?.use { stream ->
                 stream.readBytes().toString(StandardCharsets.UTF_8)
@@ -195,6 +197,8 @@ class MainActivity : AppCompatActivity() {
         if (db.isStatusBarEnabled()) {
             DailyStatusBarService.refresh(this)
         }
+        // 앱 시작 시 기존 거래가 있으면 자동 백업 최신화
+        AutoBackupManager.backupAsync(this)
     }
 
     override fun onResume() {
@@ -468,11 +472,44 @@ class MainActivity : AppCompatActivity() {
         fun openBackupFilePicker() {
             runOnUiThread {
                 try {
-                    importBackupLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*"))
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                        putExtra(
+                            Intent.EXTRA_MIME_TYPES,
+                            arrayOf("application/json", "text/plain", "application/octet-stream", "*/*")
+                        )
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            putExtra(
+                                DocumentsContract.EXTRA_INITIAL_URI,
+                                Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload%2FMOA_Ledger")
+                            )
+                        }
+                    }
+                    importBackupLauncher.launch(intent)
                 } catch (_: Exception) {
                     Toast.makeText(this@MainActivity, "파일 선택 창을 열지 못했어요", Toast.LENGTH_SHORT).show()
                 }
             }
+        }
+
+        @JavascriptInterface
+        fun getAutoBackupStatusJson(): String = AutoBackupManager.getStatusJson(this@MainActivity)
+
+        @JavascriptInterface
+        fun setAutoBackupEnabled(enabled: Boolean) {
+            AutoBackupManager.setEnabled(this@MainActivity, enabled)
+        }
+
+        @JavascriptInterface
+        fun runAutoBackupNow(): String {
+            AutoBackupManager.performBackupNow(this@MainActivity)
+            return AutoBackupManager.getStatusJson(this@MainActivity)
+        }
+
+        @JavascriptInterface
+        fun readAutoBackupJson(): String {
+            return AutoBackupManager.readReadableAutoBackupJson(this@MainActivity) ?: ""
         }
     }
 }

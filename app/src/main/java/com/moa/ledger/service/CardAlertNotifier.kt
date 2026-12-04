@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.moa.ledger.R
+import com.moa.ledger.data.AutoBackupManager
 import com.moa.ledger.data.LedgerDatabaseHelper
 import com.moa.ledger.parser.CardTransactionParser
 import com.moa.ledger.parser.ParsedCardEvent
@@ -148,6 +149,8 @@ object CardAlertNotifier {
         if (db.isStatusBarEnabled()) {
             DailyStatusBarService.refresh(context)
         }
+        // 거래 추가·수정·삭제 시 휴대폰 내부 자동 백업 즉시 갱신
+        AutoBackupManager.backupAsync(context)
         val broadcast = Intent(ACTION_LEDGER_UPDATED).apply {
             setPackage(context.packageName)
         }

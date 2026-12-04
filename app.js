@@ -21,16 +21,16 @@ const CATEGORY_META = {
 const EXPENSE_CATEGORIES = ["식비", "카페/간식", "데이트", "교통", "쇼핑", "생활/마트", "의료/건강", "구독/통신", "문화/여가", "기타"];
 const INCOME_CATEGORIES = ["급여", "용돈", "금융수입", "부수입", "기타수입"];
 
-const APP_UI_VERSION = "v1.0.5";
+const APP_UI_VERSION = "v1.0.6";
 const STORAGE_SEEN_UPDATE_KEY = "moa_ledger_seen_update_version";
 const UPDATE_NOTICE = {
   version: APP_UI_VERSION,
   date: "2026-12-04",
-  title: "MOA 가계부 v1.0.5 업데이트 안내",
+  title: "MOA 가계부 v1.0.6 업데이트 안내",
   items: [
-    { tag: "백업·복원", text: "안드로이드 앱에서 JSON 백업 저장과 백업 파일 불러오기가 정상 동작하도록 수정했어요." },
-    { tag: "간편 복원", text: "파일 없이도 백업 텍스트를 복사·붙여넣기해서 복원할 수 있으며, 중복 내역은 자동으로 건너뛰어요." },
-    { tag: "신규 기능", text: "💕 데이트 카테고리, 과거 날짜 지정, 카테고리별 지출 분석, 전체 기간 통합검색이 포함되어 있어요." }
+    { tag: "자동 백업", text: "지출·수입을 기록할 때마다 휴대폰 '다운로드 > MOA_Ledger' 폴더에 자동으로 최신 백업이 저장돼요." },
+    { tag: "원터치 복원", text: "자동화 탭의 '자동 백업 복원' 버튼으로 간편하게 복원할 수 있으며 중복 내역은 자동으로 건너뛰어요." },
+    { tag: "편의 기능", text: "💕 데이트 카테고리, 과거 날짜 지정, 카테고리별 지출 분석, 전체 기간 통합검색이 모두 포함되어 있어요." }
   ]
 };
 const isNative = () => typeof window.AndroidBridge !== "undefined" && window.AndroidBridge.isNativeAndroid();
@@ -51,6 +51,14 @@ const state = {
     notificationListener: true,
     overlay: true,
     sms: true
+  },
+  autoBackup: {
+    enabled: true,
+    lastBackupTime: "",
+    lastBackupCount: 0,
+    location: "내 파일 > 다운로드 > MOA_Ledger > moa_auto_backup.json",
+    hasReadableBackup: false,
+    readableBackupCount: 0
   },
   currentTab: "home",
   viewYear: new Date().getFullYear(),
@@ -242,6 +250,9 @@ function loadData() {
       state.transactions = JSON.parse(window.AndroidBridge.getTransactionsJson() || "[]");
       state.settings = JSON.parse(window.AndroidBridge.getSettingsJson() || "{}");
       state.permissions = JSON.parse(window.AndroidBridge.getPermissionStatusJson() || "{}");
+      if (typeof window.AndroidBridge.getAutoBackupStatusJson === "function") {
+        state.autoBackup = { ...state.autoBackup, ...JSON.parse(window.AndroidBridge.getAutoBackupStatusJson() || "{}") };
+      }
     } catch (e) {
       console.error("Native bridge load error:", e);
     }
@@ -771,6 +782,20 @@ function renderSettingsView() {
   };
 
   const verDesc = document.getElementById("ui-version-desc");
+  const autoBackupToggle = document.getElementById("toggle-auto-backup");
+  const autoBackupDesc = document.getElementById("auto-backup-status-desc");
+  if (autoBackupToggle) autoBackupToggle.checked = state.autoBackup.enabled !== false;
+  if (autoBackupDesc) {
+    if (!isNative()) {
+      autoBackupDesc.textContent = "Android 앱에서 거래 시 다운로드/MOA_Ledger에 자동 저장";
+    } else if (state.autoBackup.enabled === false) {
+      autoBackupDesc.textContent = "자동 백업이 꺼져 있습니다";
+    } else if (state.autoBackup.lastBackupTime) {
+      autoBackupDesc.textContent = `최근 백업: ${state.autoBackup.lastBackupTime} (${state.autoBackup.lastBackupCount}건) · 다운로드/MOA_Ledger`;
+    } else {
+      autoBackupDesc.textContent = "거래 저장 시 다운로드/MOA_Ledger/moa_auto_backup.json에 자동 보관";
+    }
+  }
   if (isNative()) {
     setBadge("perm-listener", state.permissions.notificationListener, "허용됨 ✅", "권한 켜기");
     setBadge("perm-overlay", state.permissions.overlay, "허용됨 ✅", "권한 켜기");
@@ -1171,6 +1196,70 @@ function exportJsonBackup() {
   showToast("가계부 백업 파일(JSON)을 저장했어요");
 }
 
+function toggleAutoBackup(enabled) {
+  state.autoBackup.enabled = !!enabled;
+  if (isNative() && typeof window.AndroidBridge.setAutoBackupEnabled === "function") {
+    window.AndroidBridge.setAutoBackupEnabled(!!enabled);
+    if (typeof window.AndroidBridge.getAutoBackupStatusJson === "function") {
+      state.autoBackup = { ...state.autoBackup, ...JSON.parse(window.AndroidBridge.getAutoBackupStatusJson() || "{}") };
+    }
+  }
+  renderSettingsView();
+  showToast(enabled ? "휴대폰 자동 백업을 켰어요 🔄" : "휴대폰 자동 백업을 껐어요");
+}
+
+function runAutoBackupNow() {
+  if (isNative() && typeof window.AndroidBridge.runAutoBackupNow === "function") {
+    if (!state.transactions.length) {
+      showToast("백업할 가계부 내역이 아직 없어요");
+      return;
+    }
+    const statusJson = window.AndroidBridge.runAutoBackupNow();
+    if (statusJson) {
+      state.autoBackup = { ...state.autoBackup, ...JSON.parse(statusJson) };
+    }
+    renderSettingsView();
+    showToast("다운로드/MOA_Ledger 폴더에 자동 백업 완료 ✨");
+    return;
+  }
+  exportJsonBackup();
+}
+
+function restoreFromAutoBackup() {
+  if (isNative() && typeof window.AndroidBridge.readAutoBackupJson === "function") {
+    const jsonText = window.AndroidBridge.readAutoBackupJson();
+    if (jsonText && jsonText.trim().length > 2) {
+      restoreTransactionsFromJsonText(jsonText);
+      return;
+    }
+    // 앱을 삭제 후 재설치한 경우 안드로이드 보안 정책상 MOA_Ledger 폴더에서 1번 선택
+    showToast("MOA_Ledger 폴더의 moa_auto_backup.json을 선택해 주세요");
+    triggerImportJsonBackup();
+    return;
+  }
+  triggerImportJsonBackup();
+}
+
+function checkAutoRestoreOffer() {
+  if (!isNative()) return;
+  if (state.transactions.length > 0) return;
+  if (!state.autoBackup || !state.autoBackup.hasReadableBackup || !state.autoBackup.readableBackupCount) return;
+  const countEl = document.getElementById("auto-restore-count");
+  if (countEl) countEl.textContent = `${state.autoBackup.readableBackupCount}건 발견`;
+  const modal = document.getElementById("auto-restore-modal");
+  if (modal) modal.classList.add("open");
+}
+
+function closeAutoRestoreModal() {
+  const modal = document.getElementById("auto-restore-modal");
+  if (modal) modal.classList.remove("open");
+}
+
+function confirmAutoRestore() {
+  closeAutoRestoreModal();
+  restoreFromAutoBackup();
+}
+
 function triggerImportJsonBackup() {
   if (isNative() && typeof window.AndroidBridge.openBackupFilePicker === "function") {
     window.AndroidBridge.openBackupFilePicker();
@@ -1379,5 +1468,8 @@ window.onNativeLedgerUpdated = function () {
 document.addEventListener("DOMContentLoaded", () => {
   loadData();
   renderAll();
-  setTimeout(() => openUpdateNoticeModal(false), 280);
+  setTimeout(() => {
+    checkAutoRestoreOffer();
+    openUpdateNoticeModal(false);
+  }, 280);
 });
