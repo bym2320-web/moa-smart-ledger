@@ -21,18 +21,16 @@ const CATEGORY_META = {
 const EXPENSE_CATEGORIES = ["식비", "카페/간식", "데이트", "교통", "쇼핑", "생활/마트", "의료/건강", "구독/통신", "문화/여가", "기타"];
 const INCOME_CATEGORIES = ["급여", "용돈", "금융수입", "부수입", "기타수입"];
 
-const APP_UI_VERSION = "v1.0.4";
+const APP_UI_VERSION = "v1.0.5";
 const STORAGE_SEEN_UPDATE_KEY = "moa_ledger_seen_update_version";
 const UPDATE_NOTICE = {
   version: APP_UI_VERSION,
   date: "2026-12-04",
-  title: "MOA 가계부 v1.0.4 업데이트 안내",
+  title: "MOA 가계부 v1.0.5 업데이트 안내",
   items: [
-    { tag: "카테고리", text: "지출 작성 카테고리에 '💕 데이트' 항목이 새로 추가되었어요." },
-    { tag: "날짜 지정", text: "지출·수입 기록 시 기본값은 오늘이지만 빠뜨린 다른 날짜도 지정해 저장할 수 있어요." },
-    { tag: "분석 강화", text: "분석 탭에서 카테고리별 지출 내역과 결제수단별 상세 내역을 바로 펼쳐 볼 수 있어요." },
-    { tag: "통합검색", text: "전체 기간에서 사용처·메모·카테고리·카드명으로 검색하고 지출 합계를 한 번에 확인해요." },
-    { tag: "중복방지", text: "카드사·은행·문자·카톡 동시 결제 알림이 여러 번 올라가지 않도록 중복 감지를 강화했어요." }
+    { tag: "백업·복원", text: "안드로이드 앱에서 JSON 백업 저장과 백업 파일 불러오기가 정상 동작하도록 수정했어요." },
+    { tag: "간편 복원", text: "파일 없이도 백업 텍스트를 복사·붙여넣기해서 복원할 수 있으며, 중복 내역은 자동으로 건너뛰어요." },
+    { tag: "신규 기능", text: "💕 데이트 카테고리, 과거 날짜 지정, 카테고리별 지출 분석, 전체 기간 통합검색이 포함되어 있어요." }
   ]
 };
 const isNative = () => typeof window.AndroidBridge !== "undefined" && window.AndroidBridge.isNativeAndroid();
@@ -1158,14 +1156,95 @@ function saveBudgetGoal() {
 
 function exportJsonBackup() {
   const data = JSON.stringify({ exportedAt: new Date().toISOString(), transactions: state.transactions }, null, 2);
+  const fileName = `moa_ledger_backup_${todayStr()}.json`;
+  if (isNative() && typeof window.AndroidBridge.saveBackupFile === "function") {
+    window.AndroidBridge.saveBackupFile(fileName, data);
+    return;
+  }
   const blob = new Blob([data], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `moa_ledger_backup_${todayStr()}.json`;
+  a.download = fileName;
   a.click();
   URL.revokeObjectURL(url);
   showToast("가계부 백업 파일(JSON)을 저장했어요");
+}
+
+function triggerImportJsonBackup() {
+  if (isNative() && typeof window.AndroidBridge.openBackupFilePicker === "function") {
+    window.AndroidBridge.openBackupFilePicker();
+    return;
+  }
+  const input = document.getElementById("import-json-input");
+  if (input) input.click();
+}
+
+function restoreTransactionsFromJsonText(rawText) {
+  try {
+    const cleaned = String(rawText || "").replace(/^\uFEFF/, "").trim();
+    const parsed = JSON.parse(cleaned || "{}");
+    const list = Array.isArray(parsed.transactions) ? parsed.transactions : (Array.isArray(parsed) ? parsed : []);
+    if (!list.length) {
+      showToast("불러올 거래 내역이 없는 파일이에요");
+      return false;
+    }
+
+    const existingKeys = new Set(
+      state.transactions.map(t => `${t.type}|${Number(t.amount)}|${t.dateStr}|${t.merchant}|${Number(t.timestamp || 0)}`)
+    );
+
+    let added = 0;
+    let skipped = 0;
+    list.forEach(item => {
+      if (item && Number(item.amount) > 0) {
+        const record = {
+          type: item.type === "income" ? "income" : "expense",
+          amount: Number(item.amount),
+          merchant: item.merchant || "복원 내역",
+          memo: item.memo || "",
+          category: item.category || "기타",
+          paymentMethod: item.paymentMethod || "체크카드",
+          cardName: item.cardName || "",
+          source: item.source || "manual",
+          timestamp: Number(item.timestamp) || Date.now(),
+          dateStr: item.dateStr || todayStr()
+        };
+        const key = `${record.type}|${record.amount}|${record.dateStr}|${record.merchant}|${record.timestamp}`;
+        if (existingKeys.has(key)) {
+          skipped++;
+          return;
+        }
+        existingKeys.add(key);
+        if (isNative()) {
+          window.AndroidBridge.addTransaction(JSON.stringify(record));
+        } else {
+          record.id = Date.now() + added;
+          state.transactions.unshift(record);
+        }
+        added++;
+      }
+    });
+
+    if (isNative()) {
+      loadData();
+    } else {
+      persistLocal();
+    }
+    renderAll();
+
+    if (added > 0 && skipped > 0) {
+      showToast(`${added}건 복원 완료 (중복 ${skipped}건 제외) ✨`);
+    } else if (added > 0) {
+      showToast(`총 ${added}건의 가계부 내역을 복원했어요 ✨`);
+    } else {
+      showToast(`이미 모두 들어있는 내역이에요 (중복 ${skipped}건)`);
+    }
+    return true;
+  } catch (_) {
+    showToast("올바른 JSON 백업 파일이 아니에요");
+    return false;
+  }
 }
 
 function importJsonBackup(event) {
@@ -1173,39 +1252,61 @@ function importJsonBackup(event) {
   if (!file) return;
   const reader = new FileReader();
   reader.onload = () => {
-    try {
-      const parsed = JSON.parse(String(reader.result || "{}"));
-      const list = Array.isArray(parsed.transactions) ? parsed.transactions : (Array.isArray(parsed) ? parsed : []);
-      if (!list.length) {
-        showToast("불러올 거래 내역이 없는 파일이에요");
-        return;
-      }
-      let added = 0;
-      list.forEach(item => {
-        if (item && Number(item.amount) > 0) {
-          addTransactionRecord({
-            type: item.type === "income" ? "income" : "expense",
-            amount: Number(item.amount),
-            merchant: item.merchant || "복원 내역",
-            memo: item.memo || "",
-            category: item.category || "기타",
-            paymentMethod: item.paymentMethod || "체크카드",
-            cardName: item.cardName || "",
-            source: item.source || "manual",
-            timestamp: Number(item.timestamp) || Date.now(),
-            dateStr: item.dateStr || todayStr()
-          });
-          added++;
-        }
-      });
-      showToast(`총 ${added}건의 가계부 내역을 복원했어요 ✨`);
-    } catch (_) {
-      showToast("올바른 JSON 백업 파일이 아니에요");
-    }
+    restoreTransactionsFromJsonText(reader.result);
     event.target.value = "";
   };
   reader.readAsText(file);
 }
+
+function copyBackupJsonText() {
+  const data = JSON.stringify({ exportedAt: new Date().toISOString(), transactions: state.transactions }, null, 2);
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(data)
+      .then(() => showToast("백업 텍스트를 클립보드에 복사했어요 📋"))
+      .catch(() => fallbackCopyText(data));
+  } else {
+    fallbackCopyText(data);
+  }
+}
+
+function fallbackCopyText(text) {
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    document.execCommand("copy");
+    showToast("백업 텍스트를 복사했어요 📋");
+  } catch (_) {
+    showToast("복사에 실패했어요");
+  }
+  document.body.removeChild(ta);
+}
+
+function openPasteRestoreModal() {
+  const ta = document.getElementById("paste-restore-textarea");
+  if (ta) ta.value = "";
+  const modal = document.getElementById("paste-restore-modal");
+  if (modal) modal.classList.add("open");
+}
+
+function closePasteRestoreModal() {
+  const modal = document.getElementById("paste-restore-modal");
+  if (modal) modal.classList.remove("open");
+}
+
+function submitPasteRestore() {
+  const ta = document.getElementById("paste-restore-textarea");
+  const ok = restoreTransactionsFromJsonText(ta ? ta.value : "");
+  if (ok) closePasteRestoreModal();
+}
+
+// Android Native -> WebView 백업 파일 불러오기 콜백
+window.onNativeBackupJsonLoaded = function (jsonText) {
+  restoreTransactionsFromJsonText(jsonText);
+};
 
 function reloadLatestAppUi() {
   if (isNative() && window.AndroidBridge.reloadLatestUi) {

@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.webkit.JavascriptInterface
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -23,6 +24,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -36,6 +38,7 @@ import com.moa.ledger.service.CardAlertNotifier
 import com.moa.ledger.service.CardNotificationListenerService
 import com.moa.ledger.service.DailyStatusBarService
 import org.json.JSONObject
+import java.nio.charset.StandardCharsets
 
 class MainActivity : AppCompatActivity() {
 
@@ -47,6 +50,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var db: LedgerDatabaseHelper
     private var usingFallback = false
+    private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingBackupJson: String? = null
 
     private val ledgerUpdateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -61,6 +66,55 @@ class MainActivity : AppCompatActivity() {
             DailyStatusBarService.refresh(this)
         }
         notifyWebViewRefresh()
+    }
+
+    // WebView <input type="file"> 파일 선택창 연결
+    private val webFileChooserLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        val callback = fileChooserCallback
+        fileChooserCallback = null
+        if (callback != null) {
+            callback.onReceiveValue(if (uri != null) arrayOf(uri) else null)
+        }
+    }
+
+    // Android 네이티브 백업 파일 불러오기 (OpenDocument -> UTF-8 JSON 직접 전달)
+    private val importBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            val text = contentResolver.openInputStream(uri)?.use { stream ->
+                stream.readBytes().toString(StandardCharsets.UTF_8)
+            } ?: ""
+            val quoted = JSONObject.quote(text)
+            runOnUiThread {
+                webView.evaluateJavascript(
+                    "window.onNativeBackupJsonLoaded && window.onNativeBackupJsonLoaded($quoted);",
+                    null
+                )
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "백업 파일을 읽지 못했어요: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // Android 네이티브 백업 파일 저장 (CreateDocument -> Downloads 등에 안전 저장)
+    private val exportBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        val json = pendingBackupJson
+        pendingBackupJson = null
+        if (uri == null || json == null) return@registerForActivityResult
+        try {
+            contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(json.toByteArray(StandardCharsets.UTF_8))
+            }
+            Toast.makeText(this, "가계부 백업 파일(JSON)이 저장되었어요 ✨", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "백업 파일 저장에 실패했어요: ${e.message}", Toast.LENGTH_LONG).show()
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -85,7 +139,23 @@ class MainActivity : AppCompatActivity() {
             useWideViewPort = true
             loadWithOverviewMode = true
         }
-        webView.webChromeClient = WebChromeClient()
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                fileChooserCallback?.onReceiveValue(null)
+                fileChooserCallback = filePathCallback
+                return try {
+                    webFileChooserLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                    true
+                } catch (_: Exception) {
+                    fileChooserCallback = null
+                    false
+                }
+            }
+        }
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(
                 view: WebView?,
@@ -381,5 +451,28 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun isRemoteAutoUpdateActive(): Boolean = !usingFallback
+
+        @JavascriptInterface
+        fun saveBackupFile(fileName: String, jsonContent: String) {
+            pendingBackupJson = jsonContent
+            runOnUiThread {
+                try {
+                    exportBackupLauncher.launch(fileName.ifBlank { "moa_ledger_backup.json" })
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "파일 저장 창을 열지 못했어요", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openBackupFilePicker() {
+            runOnUiThread {
+                try {
+                    importBackupLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*"))
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "파일 선택 창을 열지 못했어요", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
     }
 }
