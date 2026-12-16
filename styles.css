@@ -2285,3 +2285,131 @@ body.theme-light .inst-preview-pill {
   background: #FFFFFF;
   border-color: rgba(37, 99, 235, 0.22);
 }
+
+/* Salary Auto-Calc & Goal Summary Styles */
+.hero-salary-sub {
+  margin-top: 5px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.hero-salary-sub strong {
+  color: var(--mint);
+  font-weight: 700;
+}
+
+.mini-inline-badge {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--mint);
+  background: var(--mint-soft);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.hero-savings-row {
+  margin-top: 10px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(52, 211, 153, 0.09);
+  border: 1px solid rgba(52, 211, 153, 0.24);
+  font-size: 12px;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hero-savings-row.warn {
+  background: var(--coral-soft);
+  border-color: rgba(251, 113, 133, 0.3);
+}
+
+.salary-calc-card,
+.goal-summary-box {
+  margin-top: 10px;
+  padding: 12px 13px;
+  border-radius: 13px;
+  background: rgba(8, 13, 26, 0.52);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+.salary-calc-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.salary-calc-row.highlight {
+  margin-top: 6px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.salary-calc-row.highlight strong {
+  color: var(--mint);
+  font-size: 14px;
+}
+
+body.theme-light .salary-calc-card,
+body.theme-light .goal-summary-box {
+  background: #F8FAFC;
+  border-color: rgba(15, 23, 42, 0.09);
+}
+
+body.theme-light .hero-savings-row {
+  background: rgba(5, 150, 105, 0.08);
+  border-color: rgba(5, 150, 105, 0.22);
+}
+
+/* Home Hero Swapped Layout (Top: Target Budget, Bottom: Remaining Money) */
+.hero-balance.over {
+  color: var(--coral);
+}
+
+.hero-top-budget {
+  margin-top: 10px;
+}
+
+.budget-edit-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--mint);
+  font-size: 12px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.hero-net-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.hero-net-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.hero-net-val {
+  font-size: 16.5px;
+  font-weight: 800;
+  color: var(--mint);
+  white-space: nowrap;
+}
+
+.hero-net-val.neg {
+  color: var(--coral);
+}

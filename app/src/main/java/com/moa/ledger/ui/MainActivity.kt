@@ -354,6 +354,8 @@ class MainActivity : AppCompatActivity() {
         fun getSettingsJson(): String {
             return JSONObject().apply {
                 put("monthlyBudget", db.getMonthlyBudget())
+                put("monthlySalary", db.getMonthlySalary())
+                put("savingsGoal", db.getSavingsGoal())
                 put("autoPopupEnabled", db.isAutoPopupEnabled())
                 put("pushAlertEnabled", db.isPushAlertEnabled())
                 put("statusBarEnabled", db.isStatusBarEnabled())
@@ -364,7 +366,9 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun saveSettings(jsonStr: String) {
             val obj = JSONObject(jsonStr)
-            if (obj.has("monthlyBudget")) db.setMonthlyBudget(obj.getLong("monthlyBudget"))
+            if (obj.has("monthlyBudget")) db.setMonthlyBudget(obj.optLong("monthlyBudget", 1_500_000L))
+            if (obj.has("monthlySalary")) db.setMonthlySalary(obj.optLong("monthlySalary", 0L))
+            if (obj.has("savingsGoal")) db.setSavingsGoal(obj.optLong("savingsGoal", 0L))
             if (obj.has("autoPopupEnabled")) db.setAutoPopupEnabled(obj.getBoolean("autoPopupEnabled"))
             if (obj.has("pushAlertEnabled")) db.setPushAlertEnabled(obj.getBoolean("pushAlertEnabled"))
             if (obj.has("cycleStartDay")) db.setCycleStartDay(obj.optInt("cycleStartDay", 1))

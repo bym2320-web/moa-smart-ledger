@@ -23,6 +23,8 @@ class LedgerDatabaseHelper(context: Context) :
         private const val KEY_STATUS_BAR = "status_bar_enabled"
         private const val KEY_FIXED_DATA = "fixed_expenses_json"
         private const val KEY_CYCLE_START_DAY = "cycle_start_day"
+        private const val KEY_MONTHLY_SALARY = "monthly_salary"
+        private const val KEY_SAVINGS_GOAL = "monthly_savings_goal"
 
         @Volatile
         private var instance: LedgerDatabaseHelper? = null
@@ -240,5 +242,25 @@ class LedgerDatabaseHelper(context: Context) :
     fun setCycleStartDay(day: Int) {
         appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putInt(KEY_CYCLE_START_DAY, day.coerceIn(1, 31)).apply()
+    }
+
+    fun getMonthlySalary(): Long {
+        return appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getLong(KEY_MONTHLY_SALARY, 0L).coerceAtLeast(0L)
+    }
+
+    fun setMonthlySalary(salary: Long) {
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putLong(KEY_MONTHLY_SALARY, salary.coerceAtLeast(0L)).apply()
+    }
+
+    fun getSavingsGoal(): Long {
+        return appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getLong(KEY_SAVINGS_GOAL, 0L).coerceAtLeast(0L)
+    }
+
+    fun setSavingsGoal(goal: Long) {
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putLong(KEY_SAVINGS_GOAL, goal.coerceAtLeast(0L)).apply()
     }
 }
