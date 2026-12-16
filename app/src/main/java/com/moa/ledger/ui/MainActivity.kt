@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.DocumentsContract
 import android.provider.Settings
+import android.view.KeyEvent
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -56,6 +57,7 @@ class MainActivity : AppCompatActivity() {
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var pendingBackupJson: String? = null
     private var lastBackPressedAt: Long = 0L
+    private var lastBackHandledAt: Long = 0L
 
     private val ledgerUpdateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -134,21 +136,10 @@ class MainActivity : AppCompatActivity() {
         db.ensureAutoMonthlySalaryIfDue()
         CardAlertNotifier.ensureChannels(this)
 
-        // 뒤로가기 시 바로 홈 화면으로 나가지 않도록 제어 (모달 닫기 -> 홈 이동 -> 2초 내 재입력 시 종료)
+        // 뒤로가기 시 바로 홈 화면으로 나가지 않도록 제어 (모달 닫기 -> 이전 탭/홈 이동 -> 2초 내 재입력 시 종료)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (!::webView.isInitialized) {
-                    handleDoubleBackToExit()
-                    return
-                }
-                webView.evaluateJavascript(
-                    "(function(){ return window.handleAndroidBackPress ? window.handleAndroidBackPress() : 'exit'; })();"
-                ) { raw ->
-                    val result = raw?.trim()?.trim('"') ?: "exit"
-                    if (result != "handled") {
-                        handleDoubleBackToExit()
-                    }
-                }
+                dispatchBackToWebView()
             }
         })
 
@@ -244,6 +235,34 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK && event?.repeatCount == 0) {
+            dispatchBackToWebView()
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    private fun dispatchBackToWebView() {
+        val now = System.currentTimeMillis()
+        // onKeyDown과 OnBackPressedCallback 중복 호출로 한 번에 2회 인식되는 현상 방지
+        if (now - lastBackHandledAt < 250L) return
+        lastBackHandledAt = now
+
+        if (!::webView.isInitialized) {
+            handleDoubleBackToExit()
+            return
+        }
+        webView.evaluateJavascript(
+            "(function(){ return window.handleAndroidBackPress ? window.handleAndroidBackPress() : 'exit'; })();"
+        ) { raw ->
+            val result = raw?.trim()?.trim('"') ?: "exit"
+            if (result != "handled") {
+                handleDoubleBackToExit()
+            }
+        }
+    }
+
     private fun handleDoubleBackToExit() {
         val now = System.currentTimeMillis()
         if (now - lastBackPressedAt < 2000L) {
@@ -319,6 +338,16 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun isNativeAndroid(): Boolean = true
+
+        @JavascriptInterface
+        fun getApkVersionName(): String {
+            return try {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+            } catch (_: Exception) {
+                ""
+            }
+        }
 
         @JavascriptInterface
         fun getTransactionsJson(): String = db.getAllTransactionsJson()

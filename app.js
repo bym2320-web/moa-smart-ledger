@@ -33,16 +33,16 @@ const FIXED_CATEGORIES = Object.keys(FIXED_CATEGORY_META);
 const EXPENSE_CATEGORIES = ["식비", "카페/간식", "데이트", "교통", "쇼핑", "생활/마트", "의료/건강", "구독/통신", "문화/여가", "기타"];
 const INCOME_CATEGORIES = ["급여", "용돈", "금융수입", "부수입", "기타수입"];
 
-const APP_UI_VERSION = "v1.0.9";
+const APP_UI_VERSION = "v1.0.10";
 const STORAGE_SEEN_UPDATE_KEY = "moa_ledger_seen_update_version";
 const UPDATE_NOTICE = {
   version: APP_UI_VERSION,
   date: "2026-12-16",
-  title: "똑똑가계부 v1.0.9 업데이트 안내",
+  title: "똑똑가계부 v1.0.10 업데이트 안내",
   items: [
-    { tag: "뒤로가기 개선", text: "뒤로가기 시 바로 홈 화면으로 나가지 않고 모달 닫기 → 홈 이동 → 두 번 누르면 종료되도록 개선했어요." },
-    { tag: "고정지출 분석", text: "분석 탭에서 신용카드 할부·적금/저축·보험비 등 고정지출 카테고리별 총금액을 한눈에 확인할 수 있어요." },
-    { tag: "월급 자동수입", text: "월급날과 월급을 설정해 두면 매달 해당 날짜에 자동으로 급여 수입이 기록돼요. 설정 탭도 접이식으로 깔끔하게 정리했어요." }
+    { tag: "뒤로가기 강화", text: "제스처·3버튼 뒤로가기 모두 안전하게 가로채 모달 닫기 → 이전 탭 → 홈 → 두 번 누르면 종료되도록 보강했어요." },
+    { tag: "APK 버전 확인", text: "설정 하단에서 현재 설치된 APK 버전을 바로 확인할 수 있어요. 뒤로가기 수정 적용을 위해 최신 APK 설치를 권장해요." },
+    { tag: "분석·월급자동", text: "고정지출 카테고리별 총금액 분석과 매달 월급날 자동 수입 기록이 포함되어 있어요." }
   ]
 };
 const isNative = () => typeof window.AndroidBridge !== "undefined" && window.AndroidBridge.isNativeAndroid();
@@ -79,6 +79,7 @@ const state = {
     readableBackupCount: 0
   },
   currentTab: "home",
+  tabHistory: [],
   viewYear: new Date().getFullYear(),
   viewMonth: new Date().getMonth() + 1,
   filterType: "all", // all | expense | income
@@ -1829,11 +1830,16 @@ function renderSettingsView() {
       autoAcc.open = true;
     }
     const remoteOn = window.AndroidBridge.isRemoteAutoUpdateActive && window.AndroidBridge.isRemoteAutoUpdateActive();
+    const apkVer = typeof window.AndroidBridge.getApkVersionName === "function"
+      ? window.AndroidBridge.getApkVersionName()
+      : "";
     document.getElementById("env-mode-badge").textContent = remoteOn ? "자동 업데이트 중" : "오프라인 모드";
     if (verDesc) {
-      verDesc.textContent = remoteOn
-        ? `똑똑가계부 ${APP_UI_VERSION} · 온라인 연동`
-        : `똑똑가계부 ${APP_UI_VERSION} · 내장 화면`;
+      if (apkVer) {
+        verDesc.textContent = `화면 ${APP_UI_VERSION} · 앱 v${apkVer}`;
+      } else {
+        verDesc.textContent = `화면 ${APP_UI_VERSION} · 구버전 APK (새 APK 설치 시 뒤로가기 적용)`;
+      }
     }
   } else {
     setBadge("perm-listener", true, "미리보기", "설정");
@@ -1914,7 +1920,14 @@ function toggleTheme() {
 }
 
 /* Navigation & Filtering */
-function switchTab(tab) {
+function switchTab(tab, skipHistory = false) {
+  if (!skipHistory && state.currentTab && state.currentTab !== tab) {
+    state.tabHistory.push(state.currentTab);
+    if (state.tabHistory.length > 15) state.tabHistory.shift();
+  }
+  if (tab === "home") {
+    state.tabHistory = [];
+  }
   state.currentTab = tab;
   document.querySelectorAll(".view-section").forEach(el => el.classList.remove("active"));
   document.getElementById(`view-${tab}`).classList.add("active");
@@ -2809,7 +2822,7 @@ function showToast(msg) {
   toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
 }
 
-// Android 뒤로가기 버튼 처리: 열려 있는 모달 닫기 -> 홈 탭 이동 -> 홈에서는 종료 신호 반환
+// Android 뒤로가기 버튼 처리: 열려 있는 모달 닫기 -> 이전 탭 -> 홈 탭 -> 홈에서는 종료 신호 반환
 window.handleAndroidBackPress = function () {
   const modals = [
     { id: "entry-modal", close: closeModal },
@@ -2825,12 +2838,34 @@ window.handleAndroidBackPress = function () {
       return "handled";
     }
   }
+  if (state.tabHistory && state.tabHistory.length > 0) {
+    const prevTab = state.tabHistory.pop();
+    if (prevTab && prevTab !== state.currentTab) {
+      switchTab(prevTab, true);
+      return "handled";
+    }
+  }
   if (state.currentTab && state.currentTab !== "home") {
-    switchTab("home");
+    switchTab("home", true);
     return "handled";
   }
   return "exit";
 };
+
+// 브라우저 / PWA 환경 뒤로가기 방어
+function initWebHistoryBackGuard() {
+  if (isNative()) return;
+  try {
+    history.replaceState({ app: "ddokddok" }, "", location.href);
+    history.pushState({ app: "ddokddok", guard: 1 }, "", location.href);
+    window.addEventListener("popstate", () => {
+      const res = window.handleAndroidBackPress();
+      if (res === "handled") {
+        history.pushState({ app: "ddokddok", guard: 1 }, "", location.href);
+      }
+    });
+  } catch (_) {}
+}
 
 // Android Native -> WebView 실시간 동기화 콜백
 window.onNativeLedgerUpdated = function () {
@@ -2844,6 +2879,7 @@ document.addEventListener("DOMContentLoaded", () => {
   syncViewToActiveCycle();
   ensureAutoMonthlySalaryRecord(false);
   renderAll();
+  initWebHistoryBackGuard();
   const modalAmt = document.getElementById("modal-amount");
   if (modalAmt) {
     modalAmt.addEventListener("input", updateModalInstallmentPreview);
