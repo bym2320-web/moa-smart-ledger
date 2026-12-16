@@ -21,6 +21,8 @@ class LedgerDatabaseHelper(context: Context) :
         private const val KEY_AUTO_POPUP = "auto_popup_enabled"
         private const val KEY_PUSH_ALERT = "push_alert_enabled"
         private const val KEY_STATUS_BAR = "status_bar_enabled"
+        private const val KEY_FIXED_DATA = "fixed_expenses_json"
+        private const val KEY_CYCLE_START_DAY = "cycle_start_day"
 
         @Volatile
         private var instance: LedgerDatabaseHelper? = null
@@ -217,5 +219,26 @@ class LedgerDatabaseHelper(context: Context) :
     fun setStatusBarEnabled(enabled: Boolean) {
         appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_STATUS_BAR, enabled).apply()
+    }
+
+    fun getFixedDataJson(): String {
+        return appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_FIXED_DATA, "") ?: ""
+    }
+
+    fun saveFixedDataJson(json: String) {
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putString(KEY_FIXED_DATA, json).apply()
+    }
+
+    fun getCycleStartDay(): Int {
+        val raw = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt(KEY_CYCLE_START_DAY, 1)
+        return raw.coerceIn(1, 31)
+    }
+
+    fun setCycleStartDay(day: Int) {
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putInt(KEY_CYCLE_START_DAY, day.coerceIn(1, 31)).apply()
     }
 }

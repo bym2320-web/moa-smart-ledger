@@ -185,6 +185,69 @@
                 app:chipSpacingHorizontal="6dp"
                 app:chipSpacingVertical="6dp" />
 
+            <!-- 신용카드 할부 → 고정지출 자동 등록 옵션 -->
+            <LinearLayout
+                android:id="@+id/layout_installment_option"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_input_field"
+                android:orientation="vertical"
+                android:padding="12dp"
+                android:visibility="gone">
+
+                <CheckBox
+                    android:id="@+id/cb_popup_installment"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:buttonTint="@color/moa_mint"
+                    android:text="💳 신용카드 할부 → 고정지출에도 등록"
+                    android:textColor="@color/moa_text_primary"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:id="@+id/layout_installment_months"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="할부 개월 수:"
+                        android:textColor="@color/moa_text_secondary"
+                        android:textSize="12sp" />
+
+                    <EditText
+                        android:id="@+id/et_popup_inst_months"
+                        android:layout_width="64dp"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/bg_popup_card"
+                        android:gravity="center"
+                        android:inputType="number"
+                        android:maxLength="2"
+                        android:text="3"
+                        android:textColor="@color/moa_text_primary"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tv_popup_inst_preview"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:text="개월 (월 자동계산)"
+                        android:textColor="@color/moa_mint"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </LinearLayout>
+
             <!-- 하단 저장 / 취소 버튼 -->
             <LinearLayout
                 android:layout_width="match_parent"

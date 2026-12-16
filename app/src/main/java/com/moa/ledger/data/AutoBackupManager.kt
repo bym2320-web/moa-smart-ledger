@@ -59,8 +59,19 @@ object AutoBackupManager {
         return try {
             val db = LedgerDatabaseHelper.getInstance(appCtx)
             val all = db.getAllTransactions()
+            val fixedRaw = db.getFixedDataJson()
+            var fixedItems = JSONArray()
+            var fixedChecks = JSONObject()
+            if (fixedRaw.isNotBlank()) {
+                try {
+                    val fObj = JSONObject(fixedRaw)
+                    fixedItems = fObj.optJSONArray("items") ?: JSONArray()
+                    fixedChecks = fObj.optJSONObject("checks") ?: JSONObject()
+                } catch (_: Exception) {
+                }
+            }
             // 빈 상태로는 기존 자동 백업을 덮어쓰지 않음 (데이터 보호)
-            if (all.isEmpty()) return false
+            if (all.isEmpty() && fixedItems.length() == 0) return false
 
             val arr = JSONArray()
             for (tx in all) {
@@ -70,9 +81,13 @@ object AutoBackupManager {
             val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.KOREA).format(Date(now))
             val payload = JSONObject().apply {
                 put("exportedAt", iso)
+                put("appName", "똑똑가계부")
                 put("autoBackup", true)
+                put("cycleStartDay", db.getCycleStartDay())
                 put("count", all.size)
                 put("transactions", arr)
+                put("fixedExpenses", fixedItems)
+                put("fixedChecks", fixedChecks)
             }.toString(2)
 
             val ok = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

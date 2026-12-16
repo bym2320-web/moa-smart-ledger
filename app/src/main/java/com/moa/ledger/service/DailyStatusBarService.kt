@@ -94,7 +94,7 @@ class DailyStatusBarService : Service() {
             .setSmallIcon(R.drawable.ic_stat_ledger)
             .setContentTitle(title)
             .setContentText(subText)
-            .setSubText("MOA 가계부 · ${summary.dateStr}")
+            .setSubText("똑똑가계부 · ${summary.dateStr}")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)

@@ -11,7 +11,8 @@ data class ParsedCardEvent(
     val suggestedCategory: String,
     val rawText: String,
     val source: String,         // "auto_push" or "auto_sms"
-    val packageName: String = ""
+    val packageName: String = "",
+    val installmentMonths: Int = 0
 )
 
 object CardTransactionParser {
@@ -131,6 +132,7 @@ object CardTransactionParser {
         val cardName = detectCardName(combined, packageName)
         val merchant = extractMerchant(title, body, cardName)
         val suggestedCategory = guessCategory(merchant, combined, type)
+        val installmentMonths = detectInstallmentMonths(combined)
 
         return ParsedCardEvent(
             type = type,
@@ -141,8 +143,26 @@ object CardTransactionParser {
             suggestedCategory = suggestedCategory,
             rawText = combined,
             source = source,
-            packageName = packageName ?: ""
+            packageName = packageName ?: "",
+            installmentMonths = installmentMonths
         )
+    }
+
+    private fun detectInstallmentMonths(text: String): Int {
+        if (text.contains("일시불")) return 0
+        val patterns = listOf(
+            Regex("""([2-9]|[1-5][0-9]|60)\s*개월\s*할부"""),
+            Regex("""할부\s*([2-9]|[1-5][0-9]|60)\s*개월"""),
+            Regex("""([2-9]|[1-5][0-9]|60)\s*개월""")
+        )
+        for (regex in patterns) {
+            val m = regex.find(text)
+            if (m != null) {
+                val months = m.groupValues[1].toIntOrNull() ?: 0
+                if (months in 2..60) return months
+            }
+        }
+        return 0
     }
 
     private fun normalizeForDedup(text: String): String {

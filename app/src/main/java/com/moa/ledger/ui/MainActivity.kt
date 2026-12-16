@@ -357,6 +357,7 @@ class MainActivity : AppCompatActivity() {
                 put("autoPopupEnabled", db.isAutoPopupEnabled())
                 put("pushAlertEnabled", db.isPushAlertEnabled())
                 put("statusBarEnabled", db.isStatusBarEnabled())
+                put("cycleStartDay", db.getCycleStartDay())
             }.toString()
         }
 
@@ -366,6 +367,7 @@ class MainActivity : AppCompatActivity() {
             if (obj.has("monthlyBudget")) db.setMonthlyBudget(obj.getLong("monthlyBudget"))
             if (obj.has("autoPopupEnabled")) db.setAutoPopupEnabled(obj.getBoolean("autoPopupEnabled"))
             if (obj.has("pushAlertEnabled")) db.setPushAlertEnabled(obj.getBoolean("pushAlertEnabled"))
+            if (obj.has("cycleStartDay")) db.setCycleStartDay(obj.optInt("cycleStartDay", 1))
             if (obj.has("statusBarEnabled")) {
                 val enabled = obj.getBoolean("statusBarEnabled")
                 db.setStatusBarEnabled(enabled)
@@ -510,6 +512,30 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun readAutoBackupJson(): String {
             return AutoBackupManager.readReadableAutoBackupJson(this@MainActivity) ?: ""
+        }
+
+        @JavascriptInterface
+        fun getFixedDataJson(): String = db.getFixedDataJson()
+
+        @JavascriptInterface
+        fun saveFixedDataJson(jsonStr: String) {
+            db.saveFixedDataJson(jsonStr)
+            AutoBackupManager.backupAsync(this@MainActivity)
+        }
+
+        @JavascriptInterface
+        fun setSystemTheme(theme: String) {
+            val isLight = theme == "light"
+            runOnUiThread {
+                val barColor = Color.parseColor(if (isLight) "#F3F6FA" else "#080D1A")
+                window.statusBarColor = barColor
+                window.navigationBarColor = barColor
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = isLight
+                    isAppearanceLightNavigationBars = isLight
+                }
+                webView.setBackgroundColor(barColor)
+            }
         }
     }
 }

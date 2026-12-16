@@ -8,9 +8,12 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -21,7 +24,12 @@ import com.moa.ledger.data.LedgerDatabaseHelper
 import com.moa.ledger.data.Transaction
 import com.moa.ledger.parser.ParsedCardEvent
 import com.moa.ledger.service.CardAlertNotifier
+import org.json.JSONArray
+import org.json.JSONObject
 import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 
 class QuickEntryPopupActivity : AppCompatActivity() {
@@ -34,6 +42,7 @@ class QuickEntryPopupActivity : AppCompatActivity() {
         private const val EXTRA_CARD_NAME = "extra_card_name"
         private const val EXTRA_CATEGORY = "extra_category"
         private const val EXTRA_SOURCE = "extra_source"
+        private const val EXTRA_INSTALLMENT_MONTHS = "extra_installment_months"
 
         fun createIntent(context: Context, event: ParsedCardEvent): Intent {
             return Intent(context, QuickEntryPopupActivity::class.java).apply {
@@ -45,6 +54,7 @@ class QuickEntryPopupActivity : AppCompatActivity() {
                 putExtra(EXTRA_CARD_NAME, event.cardName)
                 putExtra(EXTRA_CATEGORY, event.suggestedCategory)
                 putExtra(EXTRA_SOURCE, event.source)
+                putExtra(EXTRA_INSTALLMENT_MONTHS, event.installmentMonths)
             }
         }
 
@@ -84,6 +94,11 @@ class QuickEntryPopupActivity : AppCompatActivity() {
     private lateinit var etMerchant: EditText
     private lateinit var etMemo: EditText
     private lateinit var chipGroup: ChipGroup
+    private lateinit var layoutInstallmentOption: LinearLayout
+    private lateinit var cbPopupInstallment: CheckBox
+    private lateinit var layoutInstallmentMonths: LinearLayout
+    private lateinit var etPopupInstMonths: EditText
+    private lateinit var tvPopupInstPreview: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -120,6 +135,24 @@ class QuickEntryPopupActivity : AppCompatActivity() {
         etMerchant = findViewById(R.id.et_popup_merchant)
         etMemo = findViewById(R.id.et_popup_memo)
         chipGroup = findViewById(R.id.chip_group_category)
+        layoutInstallmentOption = findViewById(R.id.layout_installment_option)
+        cbPopupInstallment = findViewById(R.id.cb_popup_installment)
+        layoutInstallmentMonths = findViewById(R.id.layout_installment_months)
+        etPopupInstMonths = findViewById(R.id.et_popup_inst_months)
+        tvPopupInstPreview = findViewById(R.id.tv_popup_inst_preview)
+
+        cbPopupInstallment.setOnCheckedChangeListener { _, isChecked ->
+            layoutInstallmentMonths.visibility = if (isChecked) View.VISIBLE else View.GONE
+            updateInstallmentPreview()
+        }
+
+        etPopupInstMonths.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                updateInstallmentPreview()
+            }
+        })
 
         // 숫자 입력 시 실시간 천 단위 콤마(,) 자동 표시
         etAmount.addTextChangedListener(object : TextWatcher {
@@ -142,6 +175,7 @@ class QuickEntryPopupActivity : AppCompatActivity() {
                     etAmount.setSelection(formatted.length)
                 }
                 isFormatting = false
+                updateInstallmentPreview()
             }
         })
 
@@ -151,6 +185,7 @@ class QuickEntryPopupActivity : AppCompatActivity() {
                 selectedCategory = expenseCategories.first()
             }
             updateTypeButtons()
+            updateInstallmentVisibility()
             renderCategoryChips()
         }
 
@@ -160,6 +195,7 @@ class QuickEntryPopupActivity : AppCompatActivity() {
                 selectedCategory = incomeCategories.first()
             }
             updateTypeButtons()
+            updateInstallmentVisibility()
             renderCategoryChips()
         }
 
@@ -197,6 +233,13 @@ class QuickEntryPopupActivity : AppCompatActivity() {
         }
         etMerchant.setText(merchant)
         etMemo.setText("")
+
+        val detectedMonths = intent.getIntExtra(EXTRA_INSTALLMENT_MONTHS, 0)
+        cbPopupInstallment.isChecked = detectedMonths >= 2
+        etPopupInstMonths.setText(if (detectedMonths >= 2) detectedMonths.toString() else "3")
+        layoutInstallmentMonths.visibility = if (detectedMonths >= 2) View.VISIBLE else View.GONE
+        updateInstallmentVisibility()
+        updateInstallmentPreview()
 
         updateTypeButtons()
         renderCategoryChips()
@@ -250,6 +293,83 @@ class QuickEntryPopupActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateInstallmentVisibility() {
+        val show = selectedType == "expense" && (paymentMethod == "신용카드" || cbPopupInstallment.isChecked)
+        layoutInstallmentOption.visibility = if (show) View.VISIBLE else View.GONE
+        if (!show) {
+            cbPopupInstallment.isChecked = false
+            layoutInstallmentMonths.visibility = View.GONE
+        }
+    }
+
+    private fun updateInstallmentPreview() {
+        val rawAmount = etAmount.text.toString().replace(",", "").trim()
+        val total = rawAmount.toLongOrNull() ?: 0L
+        val months = (etPopupInstMonths.text.toString().toIntOrNull() ?: 3).coerceIn(2, 60)
+        if (total > 0L) {
+            val monthly = kotlin.math.round(total.toDouble() / months.toDouble()).toLong()
+            val nf = NumberFormat.getNumberInstance(Locale.KOREA)
+            tvPopupInstPreview.text = "개월 (월 약 ${nf.format(monthly)}원)"
+        } else {
+            tvPopupInstPreview.text = "개월 (월 자동계산)"
+        }
+    }
+
+    private fun registerCreditInstallmentFixed(
+        db: LedgerDatabaseHelper,
+        merchant: String,
+        totalAmount: Long,
+        months: Int,
+        memo: String,
+        nowMs: Long
+    ) {
+        val monthly = kotlin.math.round(totalAmount.toDouble() / months.toDouble()).toLong().coerceAtLeast(1L)
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
+        val payDay = cal.get(Calendar.DAY_OF_MONTH).coerceIn(1, 31)
+        val startYm = SimpleDateFormat("yyyy-MM", Locale.KOREA).format(Date(nowMs))
+        val nf = NumberFormat.getNumberInstance(Locale.KOREA)
+
+        val raw = db.getFixedDataJson()
+        val root = try {
+            if (raw.isNotBlank()) JSONObject(raw) else JSONObject()
+        } catch (_: Exception) {
+            JSONObject()
+        }
+        val items = root.optJSONArray("items") ?: JSONArray()
+        val checks = root.optJSONObject("checks") ?: JSONObject()
+
+        val fixedId = nowMs + 1L
+        val newItem = JSONObject().apply {
+            put("id", fixedId)
+            put("name", "$merchant (${months}개월 할부)")
+            put("category", "신용카드 할부")
+            put("amount", monthly)
+            put("payDay", payDay)
+            put("paymentMethod", "신용카드")
+            put("cardName", cardName)
+            put("totalPrice", totalAmount)
+            put("installmentTotal", months)
+            put("installmentStartYm", startYm)
+            put("memo", memo.ifBlank { "총 ${nf.format(totalAmount)}원 · ${months}개월 할부" })
+        }
+        items.put(newItem)
+
+        val monthChecks = checks.optJSONObject(startYm) ?: JSONObject()
+        monthChecks.put(
+            fixedId.toString(),
+            JSONObject().apply {
+                put("checked", true)
+                put("checkedAt", nowMs)
+                put("recordedTxId", nowMs)
+            }
+        )
+        checks.put(startYm, monthChecks)
+
+        root.put("items", items)
+        root.put("checks", checks)
+        db.saveFixedDataJson(root.toString())
+    }
+
     private fun saveAndClose() {
         if (isSaved) return
         val rawAmount = etAmount.text.toString().replace(",", "").trim()
@@ -265,12 +385,28 @@ class QuickEntryPopupActivity : AppCompatActivity() {
         }
         val memo = etMemo.text.toString().trim()
         val now = System.currentTimeMillis()
+        val db = LedgerDatabaseHelper.getInstance(this)
+        val isInstChecked = selectedType == "expense" && cbPopupInstallment.isChecked
+        val instMonths = (etPopupInstMonths.text.toString().toIntOrNull() ?: 3).coerceIn(2, 60)
+
+        val finalAmount = if (isInstChecked) {
+            kotlin.math.round(amount.toDouble() / instMonths.toDouble()).toLong().coerceAtLeast(1L)
+        } else {
+            amount
+        }
+        val nf = NumberFormat.getNumberInstance(Locale.KOREA)
+        val finalMemo = if (isInstChecked) {
+            val prefix = if (memo.isNotBlank()) "$memo " else ""
+            "${prefix}[신용카드 ${instMonths}개월 할부 · 월 ${nf.format(finalAmount)}원]"
+        } else {
+            memo
+        }
 
         val tx = Transaction(
             type = selectedType,
-            amount = amount,
+            amount = finalAmount,
             merchant = merchant,
-            memo = memo,
+            memo = finalMemo,
             category = selectedCategory,
             paymentMethod = paymentMethod,
             cardName = cardName,
@@ -280,10 +416,18 @@ class QuickEntryPopupActivity : AppCompatActivity() {
         )
 
         isSaved = true
-        LedgerDatabaseHelper.getInstance(this).insertTransaction(tx)
+        db.insertTransaction(tx)
+        if (isInstChecked) {
+            registerCreditInstallmentFixed(db, merchant, amount, instMonths, memo, now)
+        }
         CardAlertNotifier.notifyLedgerChanged(this)
 
-        Toast.makeText(this, "가계부에 저장되었어요 ✨", Toast.LENGTH_SHORT).show()
+        val msg = if (isInstChecked) {
+            "가계부 & 고정지출(${instMonths}개월 할부)에 등록되었어요 ✨"
+        } else {
+            "가계부에 저장되었어요 ✨"
+        }
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         finish()
     }
 }

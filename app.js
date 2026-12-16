@@ -1,4 +1,4 @@
-/* MOA 스마트 가계부 - Native Android Bridge + Browser Preview Engine */
+/* 똑똑가계부 - Native Android Bridge + Browser Preview Engine */
 
 const CATEGORY_META = {
   "식비": { icon: "🍽️", color: "#FB7185" },
@@ -18,25 +18,40 @@ const CATEGORY_META = {
   "기타수입": { icon: "💎", color: "#818CF8" }
 };
 
+const FIXED_CATEGORY_META = {
+  "적금/저축": { icon: "🏦", color: "#34D399", ledgerCat: "기타" },
+  "신용카드 할부": { icon: "💳", color: "#60A5FA", ledgerCat: "쇼핑" },
+  "보험비": { icon: "🛡️", color: "#A78BFA", ledgerCat: "의료/건강" },
+  "통신비": { icon: "📱", color: "#38BDF8", ledgerCat: "구독/통신" },
+  "주거/관리비": { icon: "🏠", color: "#F5D08A", ledgerCat: "생활/마트" },
+  "구독/OTT": { icon: "📺", color: "#F472B6", ledgerCat: "구독/통신" },
+  "대출/이자": { icon: "📄", color: "#FB7185", ledgerCat: "기타" },
+  "기타고정": { icon: "📌", color: "#94A3B8", ledgerCat: "기타" }
+};
+
+const FIXED_CATEGORIES = Object.keys(FIXED_CATEGORY_META);
 const EXPENSE_CATEGORIES = ["식비", "카페/간식", "데이트", "교통", "쇼핑", "생활/마트", "의료/건강", "구독/통신", "문화/여가", "기타"];
 const INCOME_CATEGORIES = ["급여", "용돈", "금융수입", "부수입", "기타수입"];
 
-const APP_UI_VERSION = "v1.0.6";
+const APP_UI_VERSION = "v1.0.7";
 const STORAGE_SEEN_UPDATE_KEY = "moa_ledger_seen_update_version";
 const UPDATE_NOTICE = {
   version: APP_UI_VERSION,
-  date: "2026-12-04",
-  title: "MOA 가계부 v1.0.6 업데이트 안내",
+  date: "2026-12-16",
+  title: "똑똑가계부 v1.0.7 업데이트 안내",
   items: [
-    { tag: "자동 백업", text: "지출·수입을 기록할 때마다 휴대폰 '다운로드 > MOA_Ledger' 폴더에 자동으로 최신 백업이 저장돼요." },
-    { tag: "원터치 복원", text: "자동화 탭의 '자동 백업 복원' 버튼으로 간편하게 복원할 수 있으며 중복 내역은 자동으로 건너뛰어요." },
-    { tag: "편의 기능", text: "💕 데이트 카테고리, 과거 날짜 지정, 카테고리별 지출 분석, 전체 기간 통합검색이 모두 포함되어 있어요." }
+    { tag: "똑똑가계부", text: "앱 이름이 '똑똑가계부'로 새로워졌고, 우측 상단 ☀️/🌙 버튼으로 다크·일반 모드를 전환할 수 있어요." },
+    { tag: "고정지출·할부", text: "적금·신용카드 할부·보험비·통신비만 따로 관리·체크하고, 신용카드 할부 입력 시 고정지출에 자동 등록할 수 있어요." },
+    { tag: "월급날 기준", text: "홈 상단 기간 버튼이나 자동화 탭에서 내 월급날(1일~31일)을 자유롭게 지정해 한 달 집계를 맞출 수 있어요." }
   ]
 };
 const isNative = () => typeof window.AndroidBridge !== "undefined" && window.AndroidBridge.isNativeAndroid();
 
 const STORAGE_TX_KEY = "moa_ledger_tx_v1";
 const STORAGE_SETTINGS_KEY = "moa_ledger_settings_v1";
+const STORAGE_FIXED_KEY = "moa_ledger_fixed_v1";
+const STORAGE_FIXED_CHECKS_KEY = "moa_ledger_fixed_checks_v1";
+const STORAGE_THEME_KEY = "ddokddok_ledger_theme_v1";
 
 const state = {
   transactions: [],
@@ -44,7 +59,8 @@ const state = {
     monthlyBudget: 1500000,
     autoPopupEnabled: true,
     pushAlertEnabled: true,
-    statusBarEnabled: true
+    statusBarEnabled: true,
+    cycleStartDay: 1
   },
   permissions: {
     notification: true,
@@ -80,7 +96,16 @@ const state = {
     source: "manual",
     cardName: "직접 입력",
     paymentMethod: "체크카드"
-  }
+  },
+  fixedExpenses: [],
+  fixedChecks: {},
+  fixedFilterCat: "all",
+  fixedModal: {
+    mode: "add",
+    editId: null,
+    category: "적금/저축"
+  },
+  theme: "dark"
 };
 
 function formatDate(d) {
@@ -244,6 +269,210 @@ function buildDemoTransactions() {
   ];
 }
 
+function buildDemoFixedExpenses() {
+  const now = new Date();
+  const ym = getMonthKey(now.getFullYear(), now.getMonth() + 1);
+  const prevMonth = new Date(now.getFullYear(), now.getMonth() - 2, 1);
+  const startYm = getMonthKey(prevMonth.getFullYear(), prevMonth.getMonth() + 1);
+
+  return {
+    items: [
+      {
+        id: 9001,
+        name: "청년 적금",
+        category: "적금/저축",
+        amount: 300000,
+        payDay: 10,
+        paymentMethod: "자동이체",
+        installmentTotal: 24,
+        installmentStartYm: startYm,
+        memo: "월급날 자동이체"
+      },
+      {
+        id: 9002,
+        name: "스마트폰 할부",
+        category: "신용카드 할부",
+        amount: 95000,
+        payDay: 14,
+        paymentMethod: "신용카드",
+        cardName: "현대카드",
+        totalPrice: 1140000,
+        installmentTotal: 12,
+        installmentStartYm: startYm,
+        memo: "12개월 무이자"
+      },
+      {
+        id: 9003,
+        name: "실비·종합보험",
+        category: "보험비",
+        amount: 82000,
+        payDay: 20,
+        paymentMethod: "자동이체",
+        installmentTotal: 0,
+        installmentStartYm: "",
+        memo: "매월 20일 출금"
+      },
+      {
+        id: 9004,
+        name: "휴대폰 통신비",
+        category: "통신비",
+        amount: 55000,
+        payDay: 25,
+        paymentMethod: "신용카드",
+        installmentTotal: 0,
+        installmentStartYm: "",
+        memo: "SKT 자동결제"
+      }
+    ],
+    checks: {
+      [ym]: {
+        "9001": { checked: true, checkedAt: Date.now(), recordedTxId: null },
+        "9002": { checked: true, checkedAt: Date.now(), recordedTxId: null }
+      }
+    }
+  };
+}
+
+function getMonthKey(year, month) {
+  return `${year}-${String(month).padStart(2, "0")}`;
+}
+
+function getCycleStartDay() {
+  const d = Number(state.settings && state.settings.cycleStartDay);
+  if (!d || Number.isNaN(d)) return 1;
+  return Math.min(31, Math.max(1, Math.floor(d)));
+}
+
+function getCycleRange(year, month, startDay = getCycleStartDay()) {
+  const sDay = Math.min(31, Math.max(1, Number(startDay || 1)));
+  const lastOfCur = new Date(year, month, 0).getDate();
+  if (sDay === 1) {
+    const startDate = new Date(year, month - 1, 1);
+    const endDate = new Date(year, month - 1, lastOfCur);
+    const startStr = formatDate(startDate);
+    const endStr = formatDate(endDate);
+    return {
+      startDate,
+      endDate,
+      startStr,
+      endStr,
+      shortLabel: `${month}.01 ~ ${month}.${String(lastOfCur).padStart(2, "0")}`,
+      fullLabel: `${startStr.replace(/-/g, ".")} ~ ${endStr.replace(/-/g, ".")}`
+    };
+  }
+
+  const startDate = new Date(year, month - 1, Math.min(sDay, lastOfCur));
+  const nextYear = month === 12 ? year + 1 : year;
+  const nextMonth = month === 12 ? 1 : month + 1;
+  const lastOfNext = new Date(nextYear, nextMonth, 0).getDate();
+  const nextStart = new Date(nextYear, nextMonth - 1, Math.min(sDay, lastOfNext));
+  const endDate = new Date(nextStart.getFullYear(), nextStart.getMonth(), nextStart.getDate() - 1);
+
+  const startStr = formatDate(startDate);
+  const endStr = formatDate(endDate);
+  const fmtMD = (d) => `${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`;
+  return {
+    startDate,
+    endDate,
+    startStr,
+    endStr,
+    shortLabel: `${fmtMD(startDate)} ~ ${fmtMD(endDate)}`,
+    fullLabel: `${startStr.replace(/-/g, ".")} ~ ${endStr.replace(/-/g, ".")}`
+  };
+}
+
+function getActiveCycleForDate(dateObj = new Date(), startDay = getCycleStartDay()) {
+  const y = dateObj.getFullYear();
+  const m = dateObj.getMonth() + 1;
+  const sDay = Math.min(31, Math.max(1, Number(startDay || 1)));
+  if (sDay === 1) return { year: y, month: m };
+  const lastOfCur = new Date(y, m, 0).getDate();
+  const curStart = new Date(y, m - 1, Math.min(sDay, lastOfCur));
+  const todayOnly = new Date(y, m - 1, dateObj.getDate());
+  if (todayOnly < curStart) {
+    return m === 1 ? { year: y - 1, month: 12 } : { year: y, month: m - 1 };
+  }
+  return { year: y, month: m };
+}
+
+function syncViewToActiveCycle() {
+  const active = getActiveCycleForDate(new Date(), getCycleStartDay());
+  state.viewYear = active.year;
+  state.viewMonth = active.month;
+}
+
+function normalizeFixedItems(list) {
+  return (list || []).map(item => ({
+    ...item,
+    category: item.category === "할부" ? "신용카드 할부" : (item.category || "기타고정")
+  }));
+}
+
+function loadFixedData() {
+  let loadedFromNative = false;
+  if (isNative() && typeof window.AndroidBridge.getFixedDataJson === "function") {
+    try {
+      const raw = window.AndroidBridge.getFixedDataJson();
+      if (raw && raw.trim().length > 2) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed.items)) {
+          state.fixedExpenses = normalizeFixedItems(parsed.items);
+          state.fixedChecks = parsed.checks && typeof parsed.checks === "object" ? parsed.checks : {};
+          loadedFromNative = true;
+        }
+      }
+    } catch (e) {
+      console.error("Native fixed load error:", e);
+    }
+  }
+
+  if (!loadedFromNative) {
+    try {
+      const savedFixed = localStorage.getItem(STORAGE_FIXED_KEY);
+      const savedChecks = localStorage.getItem(STORAGE_FIXED_CHECKS_KEY);
+      if (savedFixed) {
+        state.fixedExpenses = normalizeFixedItems(JSON.parse(savedFixed) || []);
+        state.fixedChecks = savedChecks ? (JSON.parse(savedChecks) || {}) : {};
+        // 기존 WebView localStorage에 있던 고정지출이 있으면 신규 네이티브 저장소로 자동 이관
+        if (isNative() && typeof window.AndroidBridge.saveFixedDataJson === "function" && state.fixedExpenses.length > 0) {
+          saveFixedData();
+        }
+      } else if (!isNative()) {
+        const demo = buildDemoFixedExpenses();
+        state.fixedExpenses = demo.items;
+        state.fixedChecks = demo.checks;
+        localStorage.setItem(STORAGE_FIXED_KEY, JSON.stringify(state.fixedExpenses));
+        localStorage.setItem(STORAGE_FIXED_CHECKS_KEY, JSON.stringify(state.fixedChecks));
+      } else {
+        state.fixedExpenses = [];
+        state.fixedChecks = {};
+      }
+    } catch (_) {
+      state.fixedExpenses = [];
+      state.fixedChecks = {};
+    }
+  }
+}
+
+function saveFixedData() {
+  const payload = {
+    items: state.fixedExpenses,
+    checks: state.fixedChecks
+  };
+  try {
+    localStorage.setItem(STORAGE_FIXED_KEY, JSON.stringify(payload.items));
+    localStorage.setItem(STORAGE_FIXED_CHECKS_KEY, JSON.stringify(payload.checks));
+  } catch (_) {}
+
+  if (isNative() && typeof window.AndroidBridge.saveFixedDataJson === "function") {
+    try {
+      window.AndroidBridge.saveFixedDataJson(JSON.stringify(payload));
+    } catch (e) {
+      console.error("Native fixed save error:", e);
+    }
+  }
+}
+
 function loadData() {
   if (isNative()) {
     try {
@@ -269,6 +498,7 @@ function loadData() {
       state.settings = { ...state.settings, ...JSON.parse(savedSettings) };
     }
   }
+  loadFixedData();
 }
 
 function persistLocal() {
@@ -325,6 +555,14 @@ function saveSettingsPatch(patch) {
 }
 
 function getMonthTransactions(year, month) {
+  const range = getCycleRange(year, month);
+  return state.transactions.filter(tx => {
+    const d = tx.dateStr || "";
+    return d >= range.startStr && d <= range.endStr;
+  });
+}
+
+function getCalendarMonthTransactions(year, month) {
   const prefix = `${year}-${String(month).padStart(2, "0")}`;
   return state.transactions.filter(tx => (tx.dateStr || "").startsWith(prefix));
 }
@@ -379,6 +617,30 @@ function renderHomeView() {
   document.getElementById("hero-net-balance").textContent = `${netSign}${won(Math.abs(net))}`;
   document.getElementById("hero-month-exp").textContent = won(totalExp);
   document.getElementById("hero-month-inc").textContent = won(totalInc);
+
+  // 기준일(월급날) 배지 업데이트
+  const startDay = getCycleStartDay();
+  const cycleRange = getCycleRange(state.viewYear, state.viewMonth, startDay);
+  const cyclePill = document.getElementById("hero-cycle-pill");
+  if (cyclePill) {
+    cyclePill.textContent = startDay === 1
+      ? "📅 1일 기준 · 월급일 설정"
+      : `💰 ${cycleRange.shortLabel} · 변경`;
+  }
+
+  // 고정지출 및 전체 지출(일반+고정) 요약 반영
+  const fixedSummary = getFixedSummaryForMonth(state.viewYear, state.viewMonth);
+  const allExp = totalExp + fixedSummary.totalAmount;
+  const fixedTotalEl = document.getElementById("hero-fixed-total");
+  const fixedProgEl = document.getElementById("hero-fixed-progress");
+  const allExpEl = document.getElementById("hero-all-expense");
+  if (fixedTotalEl) fixedTotalEl.textContent = won(fixedSummary.totalAmount);
+  if (fixedProgEl) {
+    fixedProgEl.textContent = fixedSummary.totalCount > 0
+      ? `${fixedSummary.paidCount}/${fixedSummary.totalCount} 완료`
+      : "항목 추가";
+  }
+  if (allExpEl) allExpEl.textContent = won(allExp);
 
   const budget = Number(state.settings.monthlyBudget || 1500000);
   const pct = budget > 0 ? Math.min(100, Math.round((totalExp / budget) * 100)) : 0;
@@ -477,7 +739,9 @@ function renderCalendarView() {
   const month = state.viewMonth;
   const firstDay = new Date(year, month - 1, 1).getDay();
   const daysInMonth = new Date(year, month, 0).getDate();
-  const monthTx = getMonthTransactions(year, month);
+  const monthTx = getCalendarMonthTransactions(year, month);
+  const startDay = getCycleStartDay();
+  const paydayInThisMonth = startDay > 1 ? Math.min(startDay, daysInMonth) : 0;
 
   const byDay = {};
   monthTx.forEach(tx => {
@@ -503,6 +767,7 @@ function renderCalendarView() {
     cells += `
       <div class="${classes.join(" ")}" onclick="selectCalendarDate('${dateKey}')">
         <div class="cal-day-num">${d}</div>
+        ${d === paydayInThisMonth ? `<div class="cal-payday-dot">월급일</div>` : ""}
         ${info && info.exp > 0 ? `<div class="cal-sum exp">-${shortWon(info.exp)}</div>` : ""}
         ${info && info.inc > 0 ? `<div class="cal-sum inc">+${shortWon(info.inc)}</div>` : ""}
       </div>`;
@@ -610,12 +875,485 @@ function renderSearchView() {
   listEl.innerHTML = `<div class="day-card">${matched.map(tx => renderTxRow(tx, { showDate: true })).join("")}</div>`;
 }
 
+/* =========================================================
+   고정지출 전용 관리 (적금·할부·보험비·통신비 등)
+   ========================================================= */
+function getInstallmentInfo(item, year, month) {
+  const total = Number(item.installmentTotal || 0);
+  if (!total || !item.installmentStartYm) {
+    return { active: true, state: "recurring", label: "" };
+  }
+  const parts = String(item.installmentStartYm).split("-").map(Number);
+  if (parts.length !== 2 || parts.some(Number.isNaN)) {
+    return { active: true, state: "recurring", label: "" };
+  }
+  const diff = (year - parts[0]) * 12 + (month - parts[1]) + 1;
+  if (diff < 1) {
+    return { active: false, state: "upcoming", label: `${item.installmentStartYm} 시작` };
+  }
+  if (diff > total) {
+    return { active: false, state: "ended", label: `${total}회 만기 완료` };
+  }
+  return { active: true, state: "ongoing", current: diff, total, label: `${diff}/${total}회차` };
+}
+
+function getFixedCheckRecord(ym, itemId) {
+  const monthMap = state.fixedChecks && state.fixedChecks[ym];
+  if (!monthMap) return { checked: false, recordedTxId: null };
+  return monthMap[String(itemId)] || { checked: false, recordedTxId: null };
+}
+
+function getFixedOccurrenceDateInCycle(payDay, year, month, startDay = getCycleStartDay()) {
+  const pDay = Math.min(31, Math.max(1, Number(payDay || 1)));
+  const sDay = Math.min(31, Math.max(1, Number(startDay || 1)));
+  let targetYear = year;
+  let targetMonth = month;
+  if (sDay > 1 && pDay < sDay) {
+    targetYear = month === 12 ? year + 1 : year;
+    targetMonth = month === 12 ? 1 : month + 1;
+  }
+  const daysInTarget = new Date(targetYear, targetMonth, 0).getDate();
+  return new Date(targetYear, targetMonth - 1, Math.min(pDay, daysInTarget));
+}
+
+function getFixedSummaryForMonth(year, month) {
+  const ym = getMonthKey(year, month);
+  const startDay = getCycleStartDay();
+  const sorted = [...(state.fixedExpenses || [])].sort((a, b) => {
+    const da = getFixedOccurrenceDateInCycle(a.payDay, year, month, startDay).getTime();
+    const db = getFixedOccurrenceDateInCycle(b.payDay, year, month, startDay).getTime();
+    return da - db;
+  });
+  let totalAmount = 0;
+  let paidAmount = 0;
+  let totalCount = 0;
+  let paidCount = 0;
+
+  const enriched = sorted.map(item => {
+    const inst = getInstallmentInfo(item, year, month);
+    const checkRec = getFixedCheckRecord(ym, item.id);
+    const occDate = getFixedOccurrenceDateInCycle(item.payDay, year, month, startDay);
+    const amount = Number(item.amount || 0);
+    if (inst.active) {
+      totalCount++;
+      totalAmount += amount;
+      if (checkRec.checked) {
+        paidCount++;
+        paidAmount += amount;
+      }
+    }
+    return { item, inst, checkRec, occDate };
+  });
+
+  return {
+    ym,
+    items: enriched,
+    totalAmount,
+    paidAmount,
+    remainAmount: Math.max(0, totalAmount - paidAmount),
+    totalCount,
+    paidCount,
+    remainCount: Math.max(0, totalCount - paidCount)
+  };
+}
+
+function getFixedDdayMeta(occDate, payDay, year, month, isChecked) {
+  if (isChecked) return { text: "납부 완료", cls: "done" };
+  const now = new Date();
+  const todayOnly = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const range = getCycleRange(year, month);
+  const isCurrentCycle = todayOnly >= range.startDate && todayOnly <= range.endDate;
+  if (!isCurrentCycle) {
+    return { text: `${occDate.getMonth() + 1}/${occDate.getDate()} 예정`, cls: "" };
+  }
+
+  const diffDays = Math.round((occDate.getTime() - todayOnly.getTime()) / 86400000);
+  if (diffDays === 0) return { text: "오늘 출금일", cls: "overdue" };
+  if (diffDays > 0) return { text: `D-${diffDays}`, cls: "" };
+  return { text: `${Math.abs(diffDays)}일 지남`, cls: "overdue" };
+}
+
+function renderFixedView() {
+  const summary = getFixedSummaryForMonth(state.viewYear, state.viewMonth);
+  const pct = summary.totalCount > 0 ? Math.round((summary.paidCount / summary.totalCount) * 100) : 0;
+
+  const setText = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  };
+
+  setText("fixed-month-total", won(summary.totalAmount));
+  setText("fixed-paid-count", `${summary.paidCount}건`);
+  setText("fixed-paid-amount", won(summary.paidAmount));
+  setText("fixed-remain-count", `${summary.remainCount}건`);
+  setText("fixed-remain-amount", won(summary.remainAmount));
+
+  const cycleTagEl = document.getElementById("fixed-cycle-tag");
+  if (cycleTagEl) {
+    const startDay = getCycleStartDay();
+    if (startDay > 1) {
+      const range = getCycleRange(state.viewYear, state.viewMonth, startDay);
+      cycleTagEl.textContent = range.shortLabel;
+      cycleTagEl.style.display = "inline-block";
+    } else {
+      cycleTagEl.textContent = "";
+      cycleTagEl.style.display = "none";
+    }
+  }
+
+  const progLeft = document.getElementById("fixed-progress-left");
+  if (progLeft) progLeft.innerHTML = `납부 진행률 <strong>${pct}%</strong>`;
+  setText("fixed-progress-right", `${summary.paidCount} / ${summary.totalCount}건 완료`);
+
+  const fill = document.getElementById("fixed-progress-fill");
+  if (fill) fill.style.width = `${pct}%`;
+
+  // 카테고리 필터 칩
+  const chipsEl = document.getElementById("fixed-cat-chips");
+  if (chipsEl) {
+    chipsEl.innerHTML = [
+      `<button type="button" class="cat-chip ${state.fixedFilterCat === "all" ? "selected" : ""}" onclick="setFixedFilterCat('all')">전체</button>`,
+      ...FIXED_CATEGORIES.map(cat => {
+        const icon = FIXED_CATEGORY_META[cat].icon;
+        const sel = state.fixedFilterCat === cat ? "selected" : "";
+        return `<button type="button" class="cat-chip ${sel}" onclick="setFixedFilterCat('${escapeJs(cat)}')">${icon} ${escapeHtml(cat)}</button>`;
+      })
+    ].join("");
+  }
+
+  const filtered = summary.items.filter(({ item }) => {
+    return state.fixedFilterCat === "all" || item.category === state.fixedFilterCat;
+  });
+
+  setText("fixed-list-count-badge", `총 ${filtered.length}건 · 결제일 순`);
+
+  const listEl = document.getElementById("fixed-list-container");
+  if (!listEl) return;
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = `
+      <div class="empty-state">
+        <div style="font-size:28px;margin-bottom:8px;">📌</div>
+        ${state.fixedExpenses.length === 0
+          ? "아직 등록된 고정지출이 없어요.<br>상단의 <strong>+ 고정지출 추가</strong> 버튼으로 적금·할부·보험비·통신비를 등록해 보세요!"
+          : "선택한 유형에 해당하는 고정지출이 없어요."}
+      </div>`;
+    return;
+  }
+
+  listEl.innerHTML = filtered.map(({ item, inst, checkRec, occDate }) => {
+    const meta = FIXED_CATEGORY_META[item.category] || FIXED_CATEGORY_META["기타고정"];
+    const isChecked = !!checkRec.checked;
+    const isRecorded = !!checkRec.recordedTxId;
+    const dday = inst.active
+      ? getFixedDdayMeta(occDate, item.payDay, state.viewYear, state.viewMonth, isChecked)
+      : { text: inst.label, cls: "" };
+    const remainCount = inst.active && inst.total > 0
+      ? Math.max(0, inst.total - inst.current + (isChecked ? 0 : 1))
+      : 0;
+    const remainTotalAmt = remainCount * Number(item.amount || 0);
+    const cardLabel = item.cardName ? ` (${escapeHtml(item.cardName)})` : "";
+
+    return `
+      <div class="fixed-item-card ${isChecked ? "checked" : ""} ${!inst.active ? "ended" : ""}">
+        <div class="fixed-item-main">
+          <button type="button"
+            class="fixed-check-btn ${isChecked ? "checked" : ""}"
+            onclick="toggleFixedCheck(${item.id})"
+            aria-label="${escapeHtml(item.name)} 납부 완료 체크"
+            ${!inst.active ? "disabled style='opacity:0.4;cursor:not-allowed;'" : ""}>
+            ✓
+          </button>
+          <div class="fixed-item-info" onclick="openFixedModal(${item.id})">
+            <div class="fixed-item-title-row">
+              <span class="fixed-item-name">${meta.icon} ${escapeHtml(item.name)}</span>
+              <span class="fixed-type-badge">${escapeHtml(item.category)}</span>
+              ${inst.label && inst.active ? `<span class="fixed-inst-badge">${escapeHtml(inst.label)}</span>` : ""}
+            </div>
+            <div class="fixed-item-meta">
+              <span>매월 ${Number(item.payDay || 1)}일</span>
+              <span>· ${escapeHtml(item.paymentMethod || "자동이체")}${cardLabel}</span>
+              <span class="fixed-dday-tag ${dday.cls}">${escapeHtml(dday.text)}</span>
+            </div>
+            ${inst.active && inst.total > 0 ? `<div class="fixed-inst-remain">${remainCount > 0 ? `남은 ${remainCount}회 · 약 ${won(remainTotalAmt)}` : "이번 회차로 만기 완료 🎉"}</div>` : ""}
+            ${item.memo ? `<div class="fixed-item-memo">📝 ${escapeHtml(item.memo)}</div>` : ""}
+          </div>
+          <div class="fixed-item-right">
+            <div class="fixed-item-amount">${won(item.amount)}</div>
+          </div>
+        </div>
+        <div class="fixed-item-footer">
+          <button type="button" class="fixed-mini-btn" onclick="openFixedModal(${item.id})">수정</button>
+          ${inst.active ? `
+            <button type="button" class="fixed-mini-btn ${isRecorded ? "recorded" : ""}" onclick="recordFixedToLedger(${item.id})">
+              ${isRecorded ? "가계부 기록됨 ✓" : "+ 가계부에도 기록"}
+            </button>` : ""}
+        </div>
+      </div>`;
+  }).join("");
+}
+
+function setFixedFilterCat(cat) {
+  state.fixedFilterCat = cat;
+  renderFixedView();
+}
+
+function toggleFixedCheck(itemId) {
+  const item = state.fixedExpenses.find(f => f.id === itemId);
+  if (!item) return;
+  const ym = getMonthKey(state.viewYear, state.viewMonth);
+  if (!state.fixedChecks[ym]) state.fixedChecks[ym] = {};
+  const prev = state.fixedChecks[ym][String(itemId)] || { checked: false, recordedTxId: null };
+  const nextChecked = !prev.checked;
+  state.fixedChecks[ym][String(itemId)] = {
+    ...prev,
+    checked: nextChecked,
+    checkedAt: nextChecked ? Date.now() : null
+  };
+  saveFixedData();
+  renderAll();
+  showToast(nextChecked ? `'${item.name}' 납부 완료 체크했어요 ✅` : `'${item.name}' 체크를 해제했어요`);
+}
+
+function recordFixedToLedger(itemId) {
+  const item = state.fixedExpenses.find(f => f.id === itemId);
+  if (!item) return;
+  const ym = getMonthKey(state.viewYear, state.viewMonth);
+  const rec = getFixedCheckRecord(ym, itemId);
+  if (rec.recordedTxId) {
+    showToast("이번 달 일반 가계부에 이미 기록된 고정지출이에요");
+    return;
+  }
+
+  const occDate = getFixedOccurrenceDateInCycle(item.payDay, state.viewYear, state.viewMonth);
+  const dateStr = formatDate(occDate);
+  const ts = new Date(occDate.getFullYear(), occDate.getMonth(), occDate.getDate(), 9, 0, 0).getTime();
+  const meta = FIXED_CATEGORY_META[item.category] || FIXED_CATEGORY_META["기타고정"];
+  const method = item.paymentMethod === "자동이체" ? "계좌이체" : (item.paymentMethod || "계좌이체");
+
+  addTransactionRecord({
+    type: "expense",
+    amount: Number(item.amount),
+    merchant: item.name,
+    memo: `[고정지출 · ${item.category}]${item.memo ? ` ${item.memo}` : ""}`,
+    category: meta.ledgerCat || "기타",
+    paymentMethod: method,
+    cardName: item.cardName || item.paymentMethod || "고정지출",
+    source: "manual",
+    timestamp: ts,
+    dateStr
+  });
+
+  if (!state.fixedChecks[ym]) state.fixedChecks[ym] = {};
+  state.fixedChecks[ym][String(itemId)] = {
+    checked: true,
+    checkedAt: Date.now(),
+    recordedTxId: Date.now()
+  };
+  saveFixedData();
+  renderAll();
+  showToast(`'${item.name}'을 일반 가계부에도 기록하고 완료 처리했어요 ✨`);
+}
+
+function populateDaySelect(selectId, suffix = "") {
+  const sel = document.getElementById(selectId);
+  if (!sel || sel.options.length > 0) return;
+  let html = "";
+  for (let d = 1; d <= 31; d++) {
+    const extra = d === 1 && suffix ? ` ${suffix}` : "";
+    html += `<option value="${d}">매월 ${d}일${extra}</option>`;
+  }
+  sel.innerHTML = html;
+}
+
+function populateFixedPayDayOptions() {
+  populateDaySelect("fixed-payday");
+  populateDaySelect("modal-inst-payday");
+  populateDaySelect("settings-cycle-day", "(달력 기준)");
+  populateDaySelect("payday-modal-select", "(달력 기준)");
+}
+
+function renderFixedModalCats() {
+  const el = document.getElementById("fixed-cat-grid");
+  if (!el) return;
+  el.innerHTML = FIXED_CATEGORIES.map(cat => {
+    const icon = FIXED_CATEGORY_META[cat].icon;
+    const sel = state.fixedModal.category === cat ? "selected" : "";
+    return `<button type="button" class="cat-chip ${sel}" onclick="selectFixedModalCat('${escapeJs(cat)}')">${icon} ${escapeHtml(cat)}</button>`;
+  }).join("");
+
+  const helper = document.getElementById("fixed-card-inst-helper");
+  if (helper) {
+    helper.style.display = state.fixedModal.category === "신용카드 할부" ? "block" : "none";
+  }
+}
+
+function selectFixedModalCat(cat) {
+  state.fixedModal.category = cat;
+  if (cat === "신용카드 할부") {
+    const paySel = document.getElementById("fixed-payment");
+    if (paySel) paySel.value = "신용카드";
+  }
+  renderFixedModalCats();
+}
+
+function setFixedInstMonths(months) {
+  const el = document.getElementById("fixed-inst-total");
+  if (el) el.value = String(months);
+  recalcFixedMonthlyFromTotal();
+}
+
+function recalcFixedMonthlyFromTotal() {
+  const totalEl = document.getElementById("fixed-total-price");
+  const monthsEl = document.getElementById("fixed-inst-total");
+  const amtEl = document.getElementById("fixed-amount");
+  if (!totalEl || !monthsEl || !amtEl) return;
+  const total = parseInt(String(totalEl.value || "").replace(/[^0-9]/g, ""), 10) || 0;
+  const months = parseInt(String(monthsEl.value || ""), 10) || 0;
+  if (total > 0 && months >= 2) {
+    const monthly = Math.round(total / months);
+    amtEl.value = formatNumberWithCommas(monthly);
+  }
+}
+
+function openFixedModal(editId = null) {
+  populateFixedPayDayOptions();
+  const isEdit = editId != null;
+  const item = isEdit ? state.fixedExpenses.find(f => f.id === editId) : null;
+
+  state.fixedModal = {
+    mode: item ? "edit" : "add",
+    editId: item ? item.id : null,
+    category: item ? (item.category === "할부" ? "신용카드 할부" : (item.category || "기타고정")) : "적금/저축"
+  };
+
+  document.getElementById("fixed-modal-badge").textContent = item ? "✏️ 고정지출 수정" : "📌 고정지출 등록";
+  document.getElementById("fixed-modal-title").textContent = item ? "고정지출 정보 수정" : "고정적으로 나가는 지출 추가";
+  document.getElementById("fixed-name").value = item ? item.name : "";
+  document.getElementById("fixed-amount").value = item ? formatNumberWithCommas(item.amount) : "";
+  document.getElementById("fixed-payday").value = String(item ? (item.payDay || 10) : getCycleStartDay());
+  document.getElementById("fixed-payment").value = item ? (item.paymentMethod || "자동이체") : "자동이체";
+  document.getElementById("fixed-card-name").value = item ? (item.cardName || "") : "";
+  document.getElementById("fixed-total-price").value = item && item.totalPrice ? formatNumberWithCommas(item.totalPrice) : "";
+  document.getElementById("fixed-inst-total").value = item && item.installmentTotal ? String(item.installmentTotal) : "";
+  document.getElementById("fixed-inst-start").value = item && item.installmentStartYm ? item.installmentStartYm : getMonthKey(state.viewYear, state.viewMonth);
+  document.getElementById("fixed-memo").value = item ? (item.memo || "") : "";
+  document.getElementById("fixed-delete-btn").style.display = item ? "block" : "none";
+
+  renderFixedModalCats();
+  document.getElementById("fixed-modal").classList.add("open");
+  setTimeout(() => document.getElementById("fixed-name").focus(), 100);
+}
+
+function closeFixedModal() {
+  const modal = document.getElementById("fixed-modal");
+  if (modal) modal.classList.remove("open");
+}
+
+function submitFixedModal() {
+  const name = (document.getElementById("fixed-name").value || "").trim();
+  const rawAmt = String(document.getElementById("fixed-amount").value || "").replace(/[^0-9]/g, "");
+  const amount = parseInt(rawAmt, 10);
+  const payDay = Math.min(31, Math.max(1, parseInt(document.getElementById("fixed-payday").value, 10) || 1));
+  const paymentMethod = document.getElementById("fixed-payment").value || "자동이체";
+  const cardName = (document.getElementById("fixed-card-name").value || "").trim();
+  const totalPrice = parseInt(String(document.getElementById("fixed-total-price").value || "").replace(/[^0-9]/g, ""), 10) || 0;
+  const instTotal = Math.max(0, parseInt(document.getElementById("fixed-inst-total").value, 10) || 0);
+  const instStartYm = instTotal > 0 ? ((document.getElementById("fixed-inst-start").value || "").trim() || getMonthKey(state.viewYear, state.viewMonth)) : "";
+  const memo = (document.getElementById("fixed-memo").value || "").trim();
+
+  if (!name) {
+    showToast("고정지출 항목 이름을 입력해 주세요");
+    return;
+  }
+  if (!amount || amount <= 0) {
+    showToast("매월 납부 금액을 정확히 입력해 주세요");
+    return;
+  }
+
+  if (state.fixedModal.mode === "edit" && state.fixedModal.editId != null) {
+    const idx = state.fixedExpenses.findIndex(f => f.id === state.fixedModal.editId);
+    if (idx >= 0) {
+      state.fixedExpenses[idx] = {
+        ...state.fixedExpenses[idx],
+        name,
+        category: state.fixedModal.category,
+        amount,
+        payDay,
+        paymentMethod,
+        cardName,
+        totalPrice,
+        installmentTotal: instTotal,
+        installmentStartYm: instStartYm,
+        memo
+      };
+    }
+    showToast("고정지출을 수정했어요 ✨");
+  } else {
+    state.fixedExpenses.push({
+      id: Date.now(),
+      name,
+      category: state.fixedModal.category,
+      amount,
+      payDay,
+      paymentMethod,
+      cardName,
+      totalPrice,
+      installmentTotal: instTotal,
+      installmentStartYm: instStartYm,
+      memo
+    });
+    showToast(`'${name}' 고정지출을 등록했어요 📌`);
+  }
+
+  saveFixedData();
+  closeFixedModal();
+  renderAll();
+}
+
+function deleteCurrentFixed() {
+  if (state.fixedModal.editId == null) return;
+  const targetId = state.fixedModal.editId;
+  state.fixedExpenses = state.fixedExpenses.filter(f => f.id !== targetId);
+  Object.keys(state.fixedChecks || {}).forEach(ym => {
+    if (state.fixedChecks[ym] && state.fixedChecks[ym][String(targetId)]) {
+      delete state.fixedChecks[ym][String(targetId)];
+    }
+  });
+  saveFixedData();
+  closeFixedModal();
+  renderAll();
+  showToast("고정지출 항목을 삭제했어요");
+}
+
 function renderAnalyticsView() {
   const monthTx = getMonthTransactions(state.viewYear, state.viewMonth);
   const expTx = monthTx
     .filter(tx => tx.type !== "income")
     .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
   const totalExp = expTx.reduce((acc, tx) => acc + Number(tx.amount), 0);
+
+  // 전체 지출 (일반 지출 + 고정지출) 비교 카드 업데이트
+  const fixedSummary = getFixedSummaryForMonth(state.viewYear, state.viewMonth);
+  const fixedExp = fixedSummary.totalAmount;
+  const combinedExp = totalExp + fixedExp;
+  const varPct = combinedExp > 0 ? Math.round((totalExp / combinedExp) * 100) : 0;
+  const fixedPct = combinedExp > 0 ? 100 - varPct : 0;
+
+  const combEl = document.getElementById("analytics-combined-total");
+  const varEl = document.getElementById("analytics-var-exp");
+  const fixEl = document.getElementById("analytics-fixed-exp");
+  const barVar = document.getElementById("analytics-split-var");
+  const barFix = document.getElementById("analytics-split-fixed");
+  const barLeg = document.getElementById("analytics-split-legend");
+  if (combEl) combEl.textContent = won(combinedExp);
+  if (varEl) varEl.textContent = won(totalExp);
+  if (fixEl) fixEl.textContent = won(fixedExp);
+  if (barVar) barVar.style.width = `${combinedExp > 0 ? varPct : 0}%`;
+  if (barFix) barFix.style.width = `${combinedExp > 0 ? fixedPct : 0}%`;
+  if (barLeg) {
+    barLeg.innerHTML = `<span>일반 지출 ${varPct}%</span><span>고정지출 ${fixedPct}%</span>`;
+  }
 
   const byCat = {};
   const byCatItems = {};
@@ -650,7 +1388,7 @@ function renderAnalyticsView() {
   }).join("");
 
   document.getElementById("donut-svg").innerHTML = `
-    <circle cx="73" cy="73" r="${radius}" fill="transparent" stroke="rgba(255,255,255,0.07)" stroke-width="15" />
+    <circle cx="73" cy="73" r="${radius}" fill="transparent" stroke="rgba(148,163,184,0.22)" stroke-width="15" />
     <g transform="rotate(-90 73 73)">${segments}</g>`;
 
   document.getElementById("analytics-cat-legend").innerHTML = sortedCats.length
@@ -774,6 +1512,22 @@ function renderSettingsView() {
   document.getElementById("toggle-status-bar").checked = !!state.settings.statusBarEnabled;
   document.getElementById("input-monthly-budget").value = formatNumberWithCommas(state.settings.monthlyBudget || 1500000);
 
+  // 월급날(기준 시작일) 설정 UI 동기화
+  populateFixedPayDayOptions();
+  const startDay = getCycleStartDay();
+  const cycleSel = document.getElementById("settings-cycle-day");
+  if (cycleSel) cycleSel.value = String(startDay);
+  const cycleBadge = document.getElementById("settings-cycle-badge");
+  if (cycleBadge) cycleBadge.textContent = startDay === 1 ? "매월 1일 기준" : `매월 ${startDay}일 기준`;
+  const cyclePrev = document.getElementById("settings-cycle-preview");
+  if (cyclePrev) {
+    const range = getCycleRange(state.viewYear, state.viewMonth, startDay);
+    cyclePrev.textContent = `현재 적용 기간: ${range.fullLabel}`;
+  }
+  document.querySelectorAll("[data-quick-day]").forEach(btn => {
+    btn.classList.toggle("selected", Number(btn.dataset.quickDay) === startDay);
+  });
+
   const setBadge = (id, granted, labelOk, labelNeed) => {
     const el = document.getElementById(id);
     if (!el) return;
@@ -821,9 +1575,64 @@ function renderAll() {
   renderHeader();
   renderHomeView();
   renderCalendarView();
+  renderFixedView();
   renderSearchView();
   renderAnalyticsView();
   renderSettingsView();
+}
+
+/* =========================================================
+   다크 모드 / 일반(라이트) 모드 전환
+   ========================================================= */
+function loadTheme() {
+  try {
+    const saved = localStorage.getItem(STORAGE_THEME_KEY);
+    state.theme = saved === "light" ? "light" : "dark";
+  } catch (_) {
+    state.theme = "dark";
+  }
+  applyTheme(state.theme);
+}
+
+function applyTheme(theme) {
+  const isLight = theme === "light";
+  state.theme = isLight ? "light" : "dark";
+  document.documentElement.classList.toggle("theme-light", isLight);
+  document.body.classList.toggle("theme-light", isLight);
+
+  const iconEl = document.getElementById("theme-toggle-icon");
+  if (iconEl) iconEl.textContent = isLight ? "🌙" : "☀️";
+  const btnEl = document.getElementById("theme-toggle-btn");
+  if (btnEl) {
+    btnEl.title = isLight ? "다크 모드로 전환" : "일반 모드로 전환";
+    btnEl.setAttribute("aria-label", btnEl.title);
+  }
+
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) metaTheme.setAttribute("content", isLight ? "#F3F6FA" : "#080D1A");
+
+  const darkOpt = document.getElementById("theme-opt-dark");
+  const lightOpt = document.getElementById("theme-opt-light");
+  if (darkOpt) darkOpt.classList.toggle("active", !isLight);
+  if (lightOpt) lightOpt.classList.toggle("active", isLight);
+
+  if (isNative() && typeof window.AndroidBridge.setSystemTheme === "function") {
+    try {
+      window.AndroidBridge.setSystemTheme(state.theme);
+    } catch (_) {}
+  }
+}
+
+function setTheme(theme) {
+  applyTheme(theme);
+  try {
+    localStorage.setItem(STORAGE_THEME_KEY, state.theme);
+  } catch (_) {}
+  showToast(state.theme === "light" ? "☀️ 일반(화이트) 모드로 바꿨어요" : "🌙 다크 모드로 바꿨어요");
+}
+
+function toggleTheme() {
+  setTheme(state.theme === "light" ? "dark" : "light");
 }
 
 /* Navigation & Filtering */
@@ -982,7 +1791,16 @@ function playChime() {
 }
 
 /* Entry & Auto-Confirm Popup Modal */
+function onFabClick() {
+  if (state.currentTab === "fixed") {
+    openFixedModal();
+  } else {
+    openManualModal();
+  }
+}
+
 function openManualModal() {
+  populateFixedPayDayOptions();
   state.modal = {
     mode: "manual",
     editId: null,
@@ -1001,12 +1819,14 @@ function openManualModal() {
   document.getElementById("modal-memo").value = "";
   document.getElementById("modal-payment").value = "체크카드";
   document.getElementById("modal-delete-btn").style.display = "none";
+  resetModalInstallmentUI("", 0);
   syncModalTypeAndCats();
   document.getElementById("entry-modal").classList.add("open");
   setTimeout(() => document.getElementById("modal-amount").focus(), 120);
 }
 
 function openAutoConfirmPopup(ev) {
+  populateFixedPayDayOptions();
   state.modal = {
     mode: "auto_popup",
     editId: null,
@@ -1025,12 +1845,14 @@ function openAutoConfirmPopup(ev) {
   document.getElementById("modal-memo").value = "";
   document.getElementById("modal-payment").value = ev.paymentMethod || "체크카드";
   document.getElementById("modal-delete-btn").style.display = "none";
+  resetModalInstallmentUI(ev.cardName || "", Number(ev.installmentMonths || 0));
   syncModalTypeAndCats();
   document.getElementById("entry-modal").classList.add("open");
   setTimeout(() => document.getElementById("modal-memo").focus(), 150);
 }
 
 function openEditModal(id) {
+  populateFixedPayDayOptions();
   const tx = state.transactions.find(item => item.id === id);
   if (!tx) return;
   state.modal = {
@@ -1051,8 +1873,61 @@ function openEditModal(id) {
   document.getElementById("modal-memo").value = tx.memo || "";
   document.getElementById("modal-payment").value = tx.paymentMethod || "체크카드";
   document.getElementById("modal-delete-btn").style.display = "block";
+  resetModalInstallmentUI(tx.cardName || "", 0);
   syncModalTypeAndCats();
   document.getElementById("entry-modal").classList.add("open");
+}
+
+function resetModalInstallmentUI(cardName = "", detectedMonths = 0) {
+  const chk = document.getElementById("modal-is-installment");
+  const monthsEl = document.getElementById("modal-inst-months");
+  const payDayEl = document.getElementById("modal-inst-payday");
+  const cardEl = document.getElementById("modal-inst-card");
+  const modeEl = document.getElementById("modal-inst-mode");
+  if (chk) chk.checked = detectedMonths >= 2;
+  if (monthsEl) monthsEl.value = String(detectedMonths >= 2 ? detectedMonths : 3);
+  if (payDayEl) payDayEl.value = String(new Date().getDate());
+  if (cardEl) cardEl.value = cardName && cardName !== "직접 입력" ? cardName : "";
+  if (modeEl) modeEl.value = "fixed_only";
+  onModalPaymentChange();
+}
+
+function onModalPaymentChange() {
+  const box = document.getElementById("modal-installment-box");
+  if (!box) return;
+  const payment = (document.getElementById("modal-payment") || {}).value;
+  const show = state.modal.mode !== "edit" && state.modal.type === "expense" && payment === "신용카드";
+  box.style.display = show ? "block" : "none";
+  if (!show) {
+    const chk = document.getElementById("modal-is-installment");
+    if (chk) chk.checked = false;
+  }
+  onModalInstallmentToggle();
+}
+
+function onModalInstallmentToggle() {
+  const chk = document.getElementById("modal-is-installment");
+  const fields = document.getElementById("modal-installment-fields");
+  if (fields) fields.style.display = chk && chk.checked ? "block" : "none";
+  updateModalInstallmentPreview();
+}
+
+function setModalInstMonths(months) {
+  const el = document.getElementById("modal-inst-months");
+  if (el) el.value = String(months);
+  updateModalInstallmentPreview();
+}
+
+function updateModalInstallmentPreview() {
+  const prevEl = document.getElementById("modal-inst-preview");
+  if (!prevEl) return;
+  const rawAmount = String((document.getElementById("modal-amount") || {}).value || "").replace(/[^0-9]/g, "");
+  const total = parseInt(rawAmount, 10) || 0;
+  const months = Math.max(2, parseInt((document.getElementById("modal-inst-months") || {}).value, 10) || 2);
+  const monthly = total > 0 ? Math.round(total / months) : 0;
+  prevEl.textContent = total > 0
+    ? `월 납부 예정액: ${won(monthly)} (${won(total)} ÷ ${months}개월)`
+    : `금액을 입력하면 ${months}개월 월 납부액이 자동 계산돼요`;
 }
 
 function closeModal() {
@@ -1086,6 +1961,7 @@ function syncModalTypeAndCats() {
     const sel = cat === state.modal.category ? "selected" : "";
     return `<button type="button" class="cat-chip ${sel}" onclick="selectModalCategory('${cat}')">${icon} ${cat}</button>`;
   }).join("");
+  onModalPaymentChange();
 }
 
 function submitModal() {
@@ -1128,6 +2004,64 @@ function submitModal() {
     showToast("내역이 수정되었어요 ✨");
   } else {
     const now = buildTimestampForDate(selectedDateStr, Date.now());
+    const isInstallment = state.modal.type === "expense"
+      && paymentMethod === "신용카드"
+      && document.getElementById("modal-is-installment")
+      && document.getElementById("modal-is-installment").checked;
+
+    if (isInstallment) {
+      const months = Math.max(2, parseInt(document.getElementById("modal-inst-months").value, 10) || 3);
+      const payDay = Math.min(31, Math.max(1, parseInt(document.getElementById("modal-inst-payday").value, 10) || new Date().getDate()));
+      const instCard = (document.getElementById("modal-inst-card").value || "").trim()
+        || (state.modal.cardName && state.modal.cardName !== "직접 입력" ? state.modal.cardName : "신용카드");
+      const instMode = (document.getElementById("modal-inst-mode").value || "fixed_only");
+      const monthlyAmount = Math.round(amount / months);
+      const startYm = selectedDateStr.slice(0, 7);
+      const fixedId = Date.now() + 1;
+
+      state.fixedExpenses.push({
+        id: fixedId,
+        name: `${merchant} (${months}개월 할부)`,
+        category: "신용카드 할부",
+        amount: monthlyAmount,
+        payDay,
+        paymentMethod: "신용카드",
+        cardName: instCard,
+        totalPrice: amount,
+        installmentTotal: months,
+        installmentStartYm: startYm,
+        memo: memo || `총 ${won(amount)} · ${months}개월 할부`
+      });
+
+      if (instMode === "first_and_fixed" || instMode === "full_and_fixed") {
+        const recordAmt = instMode === "first_and_fixed" ? monthlyAmount : amount;
+        addTransactionRecord({
+          type: "expense",
+          amount: recordAmt,
+          merchant,
+          memo: `${memo ? `${memo} ` : ""}[신용카드 ${months}개월 할부 · 월 ${won(monthlyAmount)}]`,
+          category: state.modal.category,
+          paymentMethod: "신용카드",
+          cardName: instCard,
+          source: state.modal.source || "manual",
+          timestamp: now,
+          dateStr: selectedDateStr
+        });
+        if (!state.fixedChecks[startYm]) state.fixedChecks[startYm] = {};
+        state.fixedChecks[startYm][String(fixedId)] = {
+          checked: true,
+          checkedAt: Date.now(),
+          recordedTxId: now
+        };
+      }
+
+      saveFixedData();
+      renderAll();
+      showToast(`💳 '${merchant}' ${months}개월 할부(월 ${won(monthlyAmount)})를 고정지출에 등록했어요 ✨`);
+      closeModal();
+      return;
+    }
+
     addTransactionRecord({
       type: state.modal.type,
       amount,
@@ -1179,9 +2113,69 @@ function saveBudgetGoal() {
   showToast(`월 목표 예산이 ${won(val)}으로 저장되었어요`);
 }
 
+/* =========================================================
+   월급날(한 달 기준일) 자유 지정 및 조율
+   ========================================================= */
+function saveCycleStartDay(dayVal) {
+  const day = Math.min(31, Math.max(1, parseInt(dayVal, 10) || 1));
+  saveSettingsPatch({ cycleStartDay: day });
+  syncViewToActiveCycle();
+  renderAll();
+  const range = getCycleRange(state.viewYear, state.viewMonth, day);
+  showToast(day === 1
+    ? "매월 1일(달력 기준)으로 변경했어요"
+    : `월급날 기준을 매월 ${day}일 (${range.shortLabel})로 맞췄어요 💰`);
+}
+
+function openPaydayModal() {
+  populateFixedPayDayOptions();
+  const sel = document.getElementById("payday-modal-select");
+  if (sel) sel.value = String(getCycleStartDay());
+  updatePaydayModalPreview();
+  const modal = document.getElementById("payday-modal");
+  if (modal) modal.classList.add("open");
+}
+
+function closePaydayModal() {
+  const modal = document.getElementById("payday-modal");
+  if (modal) modal.classList.remove("open");
+}
+
+function pickPaydayModalDay(day) {
+  const sel = document.getElementById("payday-modal-select");
+  if (sel) sel.value = String(day);
+  updatePaydayModalPreview();
+}
+
+function updatePaydayModalPreview() {
+  const sel = document.getElementById("payday-modal-select");
+  const prev = document.getElementById("payday-modal-preview");
+  if (!sel || !prev) return;
+  const day = Math.min(31, Math.max(1, parseInt(sel.value, 10) || 1));
+  const active = getActiveCycleForDate(new Date(), day);
+  const range = getCycleRange(active.year, active.month, day);
+  prev.textContent = day === 1
+    ? `적용 예시: 매월 1일 ~ 말일 (${range.fullLabel})`
+    : `적용 예시: 매월 ${day}일 시작 (${range.fullLabel})`;
+}
+
+function applyPaydayModal() {
+  const sel = document.getElementById("payday-modal-select");
+  const day = sel ? sel.value : 1;
+  closePaydayModal();
+  saveCycleStartDay(day);
+}
+
 function exportJsonBackup() {
-  const data = JSON.stringify({ exportedAt: new Date().toISOString(), transactions: state.transactions }, null, 2);
-  const fileName = `moa_ledger_backup_${todayStr()}.json`;
+  const data = JSON.stringify({
+    exportedAt: new Date().toISOString(),
+    appName: "똑똑가계부",
+    cycleStartDay: getCycleStartDay(),
+    transactions: state.transactions,
+    fixedExpenses: state.fixedExpenses,
+    fixedChecks: state.fixedChecks
+  }, null, 2);
+  const fileName = `ddokddok_ledger_backup_${todayStr()}.json`;
   if (isNative() && typeof window.AndroidBridge.saveBackupFile === "function") {
     window.AndroidBridge.saveBackupFile(fileName, data);
     return;
@@ -1272,7 +2266,9 @@ function restoreTransactionsFromJsonText(rawText) {
     const cleaned = String(rawText || "").replace(/^\uFEFF/, "").trim();
     const parsed = JSON.parse(cleaned || "{}");
     const list = Array.isArray(parsed.transactions) ? parsed.transactions : (Array.isArray(parsed) ? parsed : []);
-    if (!list.length) {
+    const fixedList = Array.isArray(parsed.fixedExpenses) ? parsed.fixedExpenses : [];
+    const fixedChecksIn = parsed.fixedChecks && typeof parsed.fixedChecks === "object" ? parsed.fixedChecks : null;
+    if (!list.length && !fixedList.length) {
       showToast("불러올 거래 내역이 없는 파일이에요");
       return false;
     }
@@ -1313,6 +2309,45 @@ function restoreTransactionsFromJsonText(rawText) {
       }
     });
 
+    let fixedAdded = 0;
+    if (fixedList.length) {
+      const existingFixedKeys = new Set(
+        state.fixedExpenses.map(f => `${f.name}|${Number(f.amount)}|${Number(f.payDay)}|${f.category}`)
+      );
+      fixedList.forEach((f, idx) => {
+        if (f && f.name && Number(f.amount) > 0) {
+          const fk = `${f.name}|${Number(f.amount)}|${Number(f.payDay || 1)}|${f.category || "기타고정"}`;
+          if (existingFixedKeys.has(fk)) return;
+          existingFixedKeys.add(fk);
+          state.fixedExpenses.push({
+            id: Number(f.id) || (Date.now() + 5000 + idx),
+            name: f.name,
+            category: f.category === "할부" ? "신용카드 할부" : (f.category || "기타고정"),
+            amount: Number(f.amount),
+            payDay: Number(f.payDay || 1),
+            paymentMethod: f.paymentMethod || "자동이체",
+            cardName: f.cardName || "",
+            totalPrice: Number(f.totalPrice || 0),
+            installmentTotal: Number(f.installmentTotal || 0),
+            installmentStartYm: f.installmentStartYm || "",
+            memo: f.memo || ""
+          });
+          fixedAdded++;
+        }
+      });
+      if (fixedChecksIn) {
+        Object.keys(fixedChecksIn).forEach(ym => {
+          state.fixedChecks[ym] = { ...(state.fixedChecks[ym] || {}), ...(fixedChecksIn[ym] || {}) };
+        });
+      }
+      saveFixedData();
+    }
+
+    if (parsed && Number(parsed.cycleStartDay) >= 1 && Number(parsed.cycleStartDay) <= 31) {
+      saveSettingsPatch({ cycleStartDay: Number(parsed.cycleStartDay) });
+      syncViewToActiveCycle();
+    }
+
     if (isNative()) {
       loadData();
     } else {
@@ -1320,10 +2355,11 @@ function restoreTransactionsFromJsonText(rawText) {
     }
     renderAll();
 
+    const fixedSuffix = fixedAdded > 0 ? ` · 고정지출 ${fixedAdded}건` : "";
     if (added > 0 && skipped > 0) {
-      showToast(`${added}건 복원 완료 (중복 ${skipped}건 제외) ✨`);
-    } else if (added > 0) {
-      showToast(`총 ${added}건의 가계부 내역을 복원했어요 ✨`);
+      showToast(`${added}건 복원 완료 (중복 ${skipped}건 제외${fixedSuffix}) ✨`);
+    } else if (added > 0 || fixedAdded > 0) {
+      showToast(`총 ${added}건${fixedSuffix} 복원 완료 ✨`);
     } else {
       showToast(`이미 모두 들어있는 내역이에요 (중복 ${skipped}건)`);
     }
@@ -1419,8 +2455,14 @@ window.onNativeLedgerUpdated = function () {
 };
 
 document.addEventListener("DOMContentLoaded", () => {
+  loadTheme();
   loadData();
+  syncViewToActiveCycle();
   renderAll();
+  const modalAmt = document.getElementById("modal-amount");
+  if (modalAmt) {
+    modalAmt.addEventListener("input", updateModalInstallmentPreview);
+  }
   setTimeout(() => {
     checkAutoRestoreOffer();
     openUpdateNoticeModal(false);
