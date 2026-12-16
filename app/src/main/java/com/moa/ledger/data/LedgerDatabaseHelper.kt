@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONArray
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -262,5 +263,56 @@ class LedgerDatabaseHelper(context: Context) :
     fun setSavingsGoal(goal: Long) {
         appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putLong(KEY_SAVINGS_GOAL, goal.coerceAtLeast(0L)).apply()
+    }
+
+    /**
+     * 설정된 월급 금액과 월급날(기준일)이 도래했으면 매달 1회 자동으로 '급여' 수입을 기록한다.
+     * 이미 해당 월에 급여 기록이 있으면 중복 생성하지 않는다.
+     */
+    fun ensureAutoMonthlySalaryIfDue(): Boolean {
+        val salary = getMonthlySalary()
+        if (salary <= 0L) return false
+
+        val payDay = getCycleStartDay()
+        val now = Calendar.getInstance()
+        val year = now.get(Calendar.YEAR)
+        val monthZeroBased = now.get(Calendar.MONTH)
+        val maxDay = now.getActualMaximum(Calendar.DAY_OF_MONTH)
+        val clampedDay = payDay.coerceAtMost(maxDay)
+        val ym = String.format(Locale.KOREA, "%04d-%02d", year, monthZeroBased + 1)
+        val dueDateStr = String.format(Locale.KOREA, "%s-%02d", ym, clampedDay)
+
+        if (dueDateStr > todayDateStr()) return false
+
+        val db = readableDatabase
+        db.rawQuery(
+            """
+            SELECT 1 FROM $TABLE_TX
+            WHERE type = 'income' AND date_str LIKE ?
+              AND (source = 'auto_salary' OR category = '급여' OR merchant LIKE '%월급%' OR merchant LIKE '%급여%')
+            LIMIT 1
+            """.trimIndent(),
+            arrayOf("$ym-%")
+        ).use { cursor ->
+            if (cursor.moveToFirst()) return false
+        }
+
+        val dueCal = Calendar.getInstance().apply {
+            set(year, monthZeroBased, clampedDay, 9, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val tx = Transaction(
+            type = "income",
+            amount = salary,
+            merchant = "월급 (자동 기록)",
+            memo = "매월 ${payDay}일 월급 자동 수입",
+            category = "급여",
+            paymentMethod = "계좌이체",
+            cardName = "월급 자동",
+            source = "auto_salary",
+            timestamp = dueCal.timeInMillis,
+            dateStr = dueDateStr
+        )
+        return insertTransaction(tx) > 0L
     }
 }

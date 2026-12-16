@@ -2413,3 +2413,230 @@ body.theme-light .hero-savings-row {
 .hero-net-val.neg {
   color: var(--coral);
 }
+
+/* =========================================================
+   UI Diet & Accordion Settings Polish (v1.0.9)
+   ========================================================= */
+.status-bar-ticker {
+  padding: 7px 16px;
+}
+
+.status-pill-mini {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--mint-soft);
+  color: var(--mint);
+  cursor: pointer;
+}
+
+.top-header {
+  padding: 13px 18px 8px;
+}
+
+.brand-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+
+.brand-title {
+  font-size: 17px;
+}
+
+.hero-kpi-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.mini-stat-btn {
+  text-align: left;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+  border-color: rgba(245, 208, 138, 0.25);
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.mini-stat-btn:hover,
+.mini-stat-btn:focus-visible {
+  border-color: var(--gold);
+  background: rgba(245, 208, 138, 0.08);
+  outline: none;
+}
+
+.fixed-item-card {
+  padding: 12px 13px;
+  margin-bottom: 8px;
+}
+
+.fixed-inline-action {
+  margin-top: 5px;
+  display: inline-block;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.fixed-inline-action.recorded {
+  background: var(--mint-soft);
+  border-color: rgba(52, 211, 153, 0.35);
+  color: var(--mint);
+}
+
+.fixed-breakdown-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 13px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.fixed-breakdown-row:last-child {
+  border-bottom: none;
+}
+
+.fixed-breakdown-left {
+  min-width: 0;
+}
+
+.fixed-breakdown-title {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.fixed-breakdown-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.fixed-breakdown-amt {
+  font-weight: 800;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.settings-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.settings-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 14px 0 12px;
+}
+
+.compact-card {
+  padding: 15px 18px;
+}
+
+.theme-mode-card.compact {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  padding: 11px 12px;
+}
+
+.settings-accordion {
+  padding: 0;
+  overflow: hidden;
+}
+
+.accordion-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 16px 18px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.accordion-summary::-webkit-details-marker {
+  display: none;
+}
+
+.accordion-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.accordion-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.accordion-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--mint-soft);
+  color: var(--mint);
+}
+
+.accordion-badge.need {
+  background: var(--coral-soft);
+  color: var(--coral);
+}
+
+.accordion-chevron {
+  font-size: 14px;
+  color: var(--text-muted);
+  transition: transform 0.2s ease;
+}
+
+.settings-accordion[open] .accordion-chevron {
+  transform: rotate(180deg);
+  color: var(--mint);
+}
+
+.accordion-body {
+  padding: 0 18px 16px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.settings-footer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 4px 4px;
+}
+
+.settings-footer-ver {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+body.theme-light .fixed-inline-action {
+  background: #F8FAFC;
+  border-color: rgba(15, 23, 42, 0.12);
+}
+
+body.theme-light .fixed-breakdown-row {
+  border-bottom-color: rgba(15, 23, 42, 0.06);
+}

@@ -33,16 +33,16 @@ const FIXED_CATEGORIES = Object.keys(FIXED_CATEGORY_META);
 const EXPENSE_CATEGORIES = ["식비", "카페/간식", "데이트", "교통", "쇼핑", "생활/마트", "의료/건강", "구독/통신", "문화/여가", "기타"];
 const INCOME_CATEGORIES = ["급여", "용돈", "금융수입", "부수입", "기타수입"];
 
-const APP_UI_VERSION = "v1.0.8";
+const APP_UI_VERSION = "v1.0.9";
 const STORAGE_SEEN_UPDATE_KEY = "moa_ledger_seen_update_version";
 const UPDATE_NOTICE = {
   version: APP_UI_VERSION,
   date: "2026-12-16",
-  title: "똑똑가계부 v1.0.8 업데이트 안내",
+  title: "똑똑가계부 v1.0.9 업데이트 안내",
   items: [
-    { tag: "월급 자동계산", text: "월급날과 월급 금액을 함께 입력하면 고정지출·일반지출을 뺀 이번 달 남은 돈을 자동으로 계산해 줘요." },
-    { tag: "목표 금액", text: "자동화(설정) 탭의 '🎯 목표 금액 설정'에서 목표 지출 금액과 목표 저축 금액을 설정하고 월급 기준 자동 맞춤도 할 수 있어요." },
-    { tag: "고정지출·할부", text: "적금·신용카드 할부·보험비·통신비를 따로 체크하고, 다크·일반 모드를 자유롭게 전환해 보세요." }
+    { tag: "뒤로가기 개선", text: "뒤로가기 시 바로 홈 화면으로 나가지 않고 모달 닫기 → 홈 이동 → 두 번 누르면 종료되도록 개선했어요." },
+    { tag: "고정지출 분석", text: "분석 탭에서 신용카드 할부·적금/저축·보험비 등 고정지출 카테고리별 총금액을 한눈에 확인할 수 있어요." },
+    { tag: "월급 자동수입", text: "월급날과 월급을 설정해 두면 매달 해당 날짜에 자동으로 급여 수입이 기록돼요. 설정 탭도 접이식으로 깔끔하게 정리했어요." }
   ]
 };
 const isNative = () => typeof window.AndroidBridge !== "undefined" && window.AndroidBridge.isNativeAndroid();
@@ -84,6 +84,7 @@ const state = {
   filterType: "all", // all | expense | income
   selectedDate: formatDate(new Date()),
   analyticsSelectedCat: undefined, // undefined = auto-open top category, null = all collapsed
+  analyticsSelectedFixedCat: undefined,
   analyticsSelectedMethod: null,
   search: {
     query: "",
@@ -584,6 +585,80 @@ function getTodaySummary() {
   return { expense, income, count };
 }
 
+function ensureAutoMonthlySalaryRecord(forceUpdateCurrent = false) {
+  const salary = Math.max(0, Number(state.settings.monthlySalary || 0));
+  if (salary <= 0) return false;
+
+  const payDay = getCycleStartDay();
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = now.getMonth() + 1;
+  const ym = getMonthKey(y, m);
+  const lastDay = new Date(y, m, 0).getDate();
+  const clampedDay = Math.min(payDay, lastDay);
+  const dueDateStr = `${ym}-${String(clampedDay).padStart(2, "0")}`;
+
+  // 아직 이번 달 월급날이 도래하지 않았으면 기록하지 않음
+  if (dueDateStr > todayStr()) return false;
+
+  const dueTs = new Date(y, m - 1, clampedDay, 9, 0, 0).getTime();
+  const monthIncomes = state.transactions.filter(
+    tx => tx.type === "income" && String(tx.dateStr || "").startsWith(ym)
+  );
+  const existingAuto = monthIncomes.find(tx => tx.source === "auto_salary");
+
+  if (existingAuto) {
+    if (forceUpdateCurrent && (Number(existingAuto.amount) !== salary || existingAuto.dateStr !== dueDateStr)) {
+      const updated = {
+        ...existingAuto,
+        amount: salary,
+        dateStr: dueDateStr,
+        timestamp: dueTs,
+        memo: `매월 ${payDay}일 월급 자동 수입`
+      };
+      if (isNative()) {
+        window.AndroidBridge.updateTransaction(JSON.stringify(updated));
+        loadData();
+      } else {
+        const idx = state.transactions.findIndex(t => t.id === existingAuto.id);
+        if (idx >= 0) state.transactions[idx] = updated;
+        persistLocal();
+      }
+      return true;
+    }
+    return false;
+  }
+
+  // 이미 사용자가 해당 월에 급여 수입을 기록한 경우 중복 생성하지 않음
+  const hasManualSalary = monthIncomes.some(
+    tx => tx.category === "급여" || /월급|급여/.test(`${tx.merchant || ""} ${tx.memo || ""}`)
+  );
+  if (hasManualSalary) return false;
+
+  const newTx = {
+    type: "income",
+    amount: salary,
+    merchant: "월급 (자동 기록)",
+    memo: `매월 ${payDay}일 월급 자동 수입`,
+    category: "급여",
+    paymentMethod: "계좌이체",
+    cardName: "월급 자동",
+    source: "auto_salary",
+    timestamp: dueTs,
+    dateStr: dueDateStr
+  };
+
+  if (isNative()) {
+    window.AndroidBridge.addTransaction(JSON.stringify(newTx));
+    loadData();
+  } else {
+    newTx.id = Date.now() + 77;
+    state.transactions.unshift(newTx);
+    persistLocal();
+  }
+  return true;
+}
+
 function renderStatusBar() {
   const today = getTodaySummary();
   const dot = document.getElementById("status-live-dot");
@@ -592,12 +667,12 @@ function renderStatusBar() {
 
   if (state.settings.statusBarEnabled) {
     dot.classList.remove("off");
-    text.innerHTML = `상태창 · 오늘 지출 <strong class="exp">${won(today.expense)}</strong> · 수입 <strong class="inc">${won(today.income)}</strong>`;
-    pill.textContent = isNative() ? "상태창 ON" : "상태창 미리보기";
+    text.innerHTML = `오늘 지출 <strong class="exp">${won(today.expense)}</strong> · 수입 <strong class="inc">${won(today.income)}</strong>`;
+    if (pill) pill.textContent = "LIVE";
   } else {
     dot.classList.add("off");
-    text.textContent = "상태창 상시 표시가 꺼져 있습니다";
-    pill.textContent = "꺼짐";
+    text.textContent = "상태창 표시 꺼짐";
+    if (pill) pill.textContent = "OFF";
   }
 }
 
@@ -785,6 +860,7 @@ function renderTxRow(tx, options = {}) {
   const isInc = tx.type === "income";
   const sign = isInc ? "+" : "-";
   const isAuto = tx.source === "auto_push" || tx.source === "auto_sms";
+  const isAutoSalary = tx.source === "auto_salary";
   const timeStr = tx.timestamp
     ? new Date(tx.timestamp).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })
     : "";
@@ -800,6 +876,7 @@ function renderTxRow(tx, options = {}) {
           <span class="tx-merchant">${escapeHtml(tx.merchant || tx.category)}</span>
           ${dateBadge}
           ${isAuto ? `<span class="tx-auto-tag">자동감지</span>` : ""}
+          ${isAutoSalary ? `<span class="tx-auto-tag">월급자동</span>` : ""}
         </div>
         ${tx.memo ? `<div class="tx-memo">📝 ${escapeHtml(tx.memo)}</div>` : ""}
         <div class="tx-meta">${escapeHtml(tx.category)} · ${escapeHtml(tx.paymentMethod || "카드")}${tx.cardName ? ` (${escapeHtml(tx.cardName)})` : ""} · ${timeStr}</div>
@@ -1154,14 +1231,11 @@ function renderFixedView() {
           </div>
           <div class="fixed-item-right">
             <div class="fixed-item-amount">${won(item.amount)}</div>
+            ${inst.active ? `
+              <button type="button" class="fixed-inline-action ${isRecorded ? "recorded" : ""}" onclick="event.stopPropagation(); recordFixedToLedger(${item.id})">
+                ${isRecorded ? "기록됨 ✓" : "+ 가계부 기록"}
+              </button>` : ""}
           </div>
-        </div>
-        <div class="fixed-item-footer">
-          <button type="button" class="fixed-mini-btn" onclick="openFixedModal(${item.id})">수정</button>
-          ${inst.active ? `
-            <button type="button" class="fixed-mini-btn ${isRecorded ? "recorded" : ""}" onclick="recordFixedToLedger(${item.id})">
-              ${isRecorded ? "가계부 기록됨 ✓" : "+ 가계부에도 기록"}
-            </button>` : ""}
         </div>
       </div>`;
   }).join("");
@@ -1429,6 +1503,70 @@ function renderAnalyticsView() {
     barLeg.innerHTML = `<span>일반 지출 ${varPct}%</span><span>고정지출 ${fixedPct}%</span>`;
   }
 
+  // 고정지출 카테고리별 총금액 & 펼쳐보기
+  const fixedByCat = {};
+  const fixedByCatItems = {};
+  fixedSummary.items.forEach(entry => {
+    if (!entry.inst.active) return;
+    const cat = entry.item.category || "기타고정";
+    fixedByCat[cat] = (fixedByCat[cat] || 0) + Number(entry.item.amount || 0);
+    if (!fixedByCatItems[cat]) fixedByCatItems[cat] = [];
+    fixedByCatItems[cat].push(entry);
+  });
+  const sortedFixedCats = Object.entries(fixedByCat).sort((a, b) => b[1] - a[1]);
+  if (state.analyticsSelectedFixedCat === undefined && sortedFixedCats.length > 0) {
+    state.analyticsSelectedFixedCat = sortedFixedCats[0][0];
+  } else if (state.analyticsSelectedFixedCat && !fixedByCat[state.analyticsSelectedFixedCat]) {
+    state.analyticsSelectedFixedCat = sortedFixedCats.length > 0 ? sortedFixedCats[0][0] : null;
+  }
+
+  const fixedCatTotalEl = document.getElementById("analytics-fixed-cat-total");
+  if (fixedCatTotalEl) {
+    fixedCatTotalEl.textContent = sortedFixedCats.length ? `총 ${won(fixedExp)}` : "등록 없음";
+  }
+
+  const fixedBreakdownEl = document.getElementById("analytics-fixed-cat-breakdown");
+  if (fixedBreakdownEl) {
+    fixedBreakdownEl.innerHTML = sortedFixedCats.length
+      ? sortedFixedCats.map(([cat, val]) => {
+          const entries = fixedByCatItems[cat] || [];
+          const pct = fixedExp > 0 ? Math.round((val / fixedExp) * 100) : 0;
+          const meta = FIXED_CATEGORY_META[cat] || FIXED_CATEGORY_META["기타고정"];
+          const expanded = state.analyticsSelectedFixedCat === cat;
+          return `
+            <div class="breakdown-group ${expanded ? "expanded" : ""}">
+              <button type="button" class="breakdown-trigger" onclick="toggleAnalyticsFixedCategory('${escapeJs(cat)}')">
+                <div class="breakdown-head">
+                  <div class="breakdown-name">
+                    <span>${meta.icon}</span>
+                    <span>${escapeHtml(cat)}</span>
+                    <span class="breakdown-count">${entries.length}건</span>
+                  </div>
+                  <div class="breakdown-amount-wrap">
+                    <span>${won(val)} (${pct}%)</span>
+                    <span class="breakdown-chevron">▾</span>
+                  </div>
+                </div>
+                <div class="progress-track">
+                  <div class="progress-fill" style="width:${pct}%;background:${meta.color};"></div>
+                </div>
+              </button>
+              ${expanded ? `
+                <div class="breakdown-items">
+                  ${entries.map(({ item, inst, checkRec }) => `
+                    <div class="fixed-breakdown-row" onclick="openFixedModal(${item.id})">
+                      <div class="fixed-breakdown-left">
+                        <div class="fixed-breakdown-title">${escapeHtml(item.name)} ${checkRec.checked ? "✅" : ""}</div>
+                        <div class="fixed-breakdown-sub">매월 ${Number(item.payDay || 1)}일 · ${escapeHtml(item.cardName || item.paymentMethod || "자동이체")}${inst.label ? ` · ${escapeHtml(inst.label)}` : ""}</div>
+                      </div>
+                      <div class="fixed-breakdown-amt">${won(item.amount)}</div>
+                    </div>`).join("")}
+                </div>` : ""}
+            </div>`;
+        }).join("")
+      : `<div class="empty-state" style="padding:20px 14px;">등록된 고정지출이 없어요. 하단 <strong>고정지출</strong> 탭에서 추가해 보세요.</div>`;
+  }
+
   const byCat = {};
   const byCatItems = {};
   expTx.forEach(tx => {
@@ -1666,23 +1804,47 @@ function renderSettingsView() {
       autoBackupDesc.textContent = "거래 저장 시 다운로드/MOA_Ledger/moa_auto_backup.json에 자동 보관";
     }
   }
+  const permSummaryEl = document.getElementById("settings-perm-summary");
+  const backupBadgeEl = document.getElementById("settings-backup-badge");
+  if (backupBadgeEl) {
+    backupBadgeEl.textContent = state.autoBackup.enabled === false ? "자동 백업 OFF" : "자동 백업 ON";
+    backupBadgeEl.classList.toggle("need", state.autoBackup.enabled === false);
+  }
+
   if (isNative()) {
     setBadge("perm-listener", state.permissions.notificationListener, "허용됨 ✅", "권한 켜기");
     setBadge("perm-overlay", state.permissions.overlay, "허용됨 ✅", "권한 켜기");
     setBadge("perm-notif", state.permissions.notification, "허용됨 ✅", "권한 켜기");
+    const grantedCount = [
+      state.permissions.notificationListener,
+      state.permissions.overlay,
+      state.permissions.notification
+    ].filter(Boolean).length;
+    if (permSummaryEl) {
+      permSummaryEl.textContent = grantedCount === 3 ? "권한 3/3 완료" : `권한 ${3 - grantedCount}개 필요`;
+      permSummaryEl.className = `accordion-badge ${grantedCount === 3 ? "ok" : "need"}`;
+    }
+    const autoAcc = document.getElementById("accordion-automation");
+    if (autoAcc && grantedCount < 3 && !autoAcc.dataset.userTouched) {
+      autoAcc.open = true;
+    }
     const remoteOn = window.AndroidBridge.isRemoteAutoUpdateActive && window.AndroidBridge.isRemoteAutoUpdateActive();
-    document.getElementById("env-mode-badge").textContent = remoteOn ? "자동 업데이트 연동 중" : "오프라인 내장 모드";
+    document.getElementById("env-mode-badge").textContent = remoteOn ? "자동 업데이트 중" : "오프라인 모드";
     if (verDesc) {
       verDesc.textContent = remoteOn
-        ? `현재 ${APP_UI_VERSION} · 온라인 자동 업데이트 활성`
-        : `현재 ${APP_UI_VERSION} · 내장 화면 사용 중`;
+        ? `똑똑가계부 ${APP_UI_VERSION} · 온라인 연동`
+        : `똑똑가계부 ${APP_UI_VERSION} · 내장 화면`;
     }
   } else {
-    setBadge("perm-listener", true, "시뮬레이션 ON", "설정");
-    setBadge("perm-overlay", true, "시뮬레이션 ON", "설정");
-    setBadge("perm-notif", true, "시뮬레이션 ON", "설정");
-    document.getElementById("env-mode-badge").textContent = "웹 미리보기 모드";
-    if (verDesc) verDesc.textContent = `현재 ${APP_UI_VERSION} · 웹 미리보기`;
+    setBadge("perm-listener", true, "미리보기", "설정");
+    setBadge("perm-overlay", true, "미리보기", "설정");
+    setBadge("perm-notif", true, "미리보기", "설정");
+    if (permSummaryEl) {
+      permSummaryEl.textContent = "웹 미리보기";
+      permSummaryEl.className = "accordion-badge ok";
+    }
+    document.getElementById("env-mode-badge").textContent = "웹 미리보기";
+    if (verDesc) verDesc.textContent = `똑똑가계부 ${APP_UI_VERSION}`;
   }
 }
 
@@ -1815,6 +1977,11 @@ function toggleAnalyticsCategory(cat, scrollIntoView = false) {
 
 function toggleAnalyticsMethod(method) {
   state.analyticsSelectedMethod = state.analyticsSelectedMethod === method ? null : method;
+  renderAnalyticsView();
+}
+
+function toggleAnalyticsFixedCategory(cat) {
+  state.analyticsSelectedFixedCat = state.analyticsSelectedFixedCat === cat ? null : cat;
   renderAnalyticsView();
 }
 
@@ -2233,8 +2400,15 @@ function saveMonthlySalary() {
   const raw = String(document.getElementById("input-monthly-salary").value || "").replace(/[^0-9]/g, "");
   const val = raw ? parseInt(raw, 10) : 0;
   saveSettingsPatch({ monthlySalary: val });
+  const autoAdded = ensureAutoMonthlySalaryRecord(true);
   renderAll();
-  showToast(val > 0 ? `월급 ${won(val)}을 저장해 자동 계산에 반영했어요 💰` : "월급 설정을 초기화했어요");
+  if (val > 0) {
+    showToast(autoAdded
+      ? `월급 ${won(val)} 저장 & 이번 달 수입에 자동 기록했어요 💰`
+      : `월급 ${won(val)} 저장 완료 · 매월 ${getCycleStartDay()}일 자동 수입으로 기록돼요 💰`);
+  } else {
+    showToast("월급 설정을 초기화했어요");
+  }
 }
 
 function saveSavingsGoal() {
@@ -2268,6 +2442,7 @@ function saveCycleStartDay(dayVal) {
   const day = Math.min(31, Math.max(1, parseInt(dayVal, 10) || 1));
   saveSettingsPatch({ cycleStartDay: day });
   syncViewToActiveCycle();
+  ensureAutoMonthlySalaryRecord(true);
   renderAll();
   const range = getCycleRange(state.viewYear, state.viewMonth, day);
   showToast(day === 1
@@ -2326,10 +2501,13 @@ function applyPaydayModal() {
   closePaydayModal();
   saveSettingsPatch({ cycleStartDay: day, monthlySalary: sal });
   syncViewToActiveCycle();
+  const autoAdded = ensureAutoMonthlySalaryRecord(true);
   renderAll();
   const range = getCycleRange(state.viewYear, state.viewMonth, day);
   showToast(sal > 0
-    ? `매월 ${day}일 · 월급 ${won(sal)} 자동 계산이 적용되었어요 💰`
+    ? (autoAdded
+      ? `매월 ${day}일 · 월급 ${won(sal)} 자동 수입이 기록되었어요 💰`
+      : `매월 ${day}일 · 월급 ${won(sal)} 설정 완료! 매달 자동 수입으로 잡혀요 💰`)
     : (day === 1 ? "매월 1일(달력 기준)으로 변경했어요" : `월급날 기준을 매월 ${day}일 (${range.shortLabel})로 맞췄어요 💰`));
 }
 
@@ -2631,6 +2809,29 @@ function showToast(msg) {
   toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
 }
 
+// Android 뒤로가기 버튼 처리: 열려 있는 모달 닫기 -> 홈 탭 이동 -> 홈에서는 종료 신호 반환
+window.handleAndroidBackPress = function () {
+  const modals = [
+    { id: "entry-modal", close: closeModal },
+    { id: "fixed-modal", close: closeFixedModal },
+    { id: "payday-modal", close: closePaydayModal },
+    { id: "update-notice-modal", close: dismissUpdateNotice },
+    { id: "auto-restore-modal", close: closeAutoRestoreModal }
+  ];
+  for (const m of modals) {
+    const el = document.getElementById(m.id);
+    if (el && el.classList.contains("open")) {
+      m.close();
+      return "handled";
+    }
+  }
+  if (state.currentTab && state.currentTab !== "home") {
+    switchTab("home");
+    return "handled";
+  }
+  return "exit";
+};
+
 // Android Native -> WebView 실시간 동기화 콜백
 window.onNativeLedgerUpdated = function () {
   loadData();
@@ -2641,10 +2842,17 @@ document.addEventListener("DOMContentLoaded", () => {
   loadTheme();
   loadData();
   syncViewToActiveCycle();
+  ensureAutoMonthlySalaryRecord(false);
   renderAll();
   const modalAmt = document.getElementById("modal-amount");
   if (modalAmt) {
     modalAmt.addEventListener("input", updateModalInstallmentPreview);
+  }
+  const autoAcc = document.getElementById("accordion-automation");
+  if (autoAcc) {
+    autoAcc.addEventListener("toggle", () => {
+      autoAcc.dataset.userTouched = "1";
+    });
   }
   setTimeout(() => {
     checkAutoRestoreOffer();

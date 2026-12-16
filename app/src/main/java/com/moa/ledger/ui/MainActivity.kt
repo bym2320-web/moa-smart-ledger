@@ -26,6 +26,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -54,6 +55,7 @@ class MainActivity : AppCompatActivity() {
     private var usingFallback = false
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var pendingBackupJson: String? = null
+    private var lastBackPressedAt: Long = 0L
 
     private val ledgerUpdateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -129,7 +131,26 @@ class MainActivity : AppCompatActivity() {
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = false
 
         db = LedgerDatabaseHelper.getInstance(this)
+        db.ensureAutoMonthlySalaryIfDue()
         CardAlertNotifier.ensureChannels(this)
+
+        // 뒤로가기 시 바로 홈 화면으로 나가지 않도록 제어 (모달 닫기 -> 홈 이동 -> 2초 내 재입력 시 종료)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (!::webView.isInitialized) {
+                    handleDoubleBackToExit()
+                    return
+                }
+                webView.evaluateJavascript(
+                    "(function(){ return window.handleAndroidBackPress ? window.handleAndroidBackPress() : 'exit'; })();"
+                ) { raw ->
+                    val result = raw?.trim()?.trim('"') ?: "exit"
+                    if (result != "handled") {
+                        handleDoubleBackToExit()
+                    }
+                }
+            }
+        })
 
         webView = findViewById(R.id.webview_main)
         webView.setBackgroundColor(Color.parseColor("#080D1A"))
@@ -203,6 +224,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (db.ensureAutoMonthlySalaryIfDue()) {
+            CardAlertNotifier.notifyLedgerChanged(this)
+        }
         ContextCompat.registerReceiver(
             this,
             ledgerUpdateReceiver,
@@ -217,6 +241,20 @@ class MainActivity : AppCompatActivity() {
         try {
             unregisterReceiver(ledgerUpdateReceiver)
         } catch (_: Exception) {
+        }
+    }
+
+    private fun handleDoubleBackToExit() {
+        val now = System.currentTimeMillis()
+        if (now - lastBackPressedAt < 2000L) {
+            finish()
+        } else {
+            lastBackPressedAt = now
+            Toast.makeText(
+                this,
+                "뒤로가기를 한 번 더 누르면 똑똑가계부가 종료돼요",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 

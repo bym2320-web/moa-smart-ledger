@@ -60,6 +60,7 @@ class DailyStatusBarService : Service() {
 
     private fun buildStatusNotification(): Notification {
         val db = LedgerDatabaseHelper.getInstance(this)
+        db.ensureAutoMonthlySalaryIfDue()
         val summary = db.getTodaySummary()
         val nf = NumberFormat.getNumberInstance(Locale.KOREA)
 
