@@ -2640,3 +2640,158 @@ body.theme-light .fixed-inline-action {
 body.theme-light .fixed-breakdown-row {
   border-bottom-color: rgba(15, 23, 42, 0.06);
 }
+
+/* =========================================================
+   가계부 시작일 & 달력 월급 기간 구분 (v1.0.11)
+   ========================================================= */
+.start-date-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.start-date-row .field-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.start-date-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 13px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-md);
+  background: var(--gold-soft);
+  border: 1px solid rgba(245, 208, 138, 0.34);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.start-date-banner strong {
+  color: var(--gold);
+}
+
+.start-banner-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(245, 208, 138, 0.4);
+  color: var(--gold);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.cal-cycle-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: 13px;
+  background: rgba(52, 211, 153, 0.09);
+  border: 1px solid rgba(52, 211, 153, 0.25);
+}
+
+.cal-banner-left {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.cal-banner-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--mint);
+}
+
+.cal-banner-legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cal-legend-chip {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.cal-legend-chip.active {
+  background: rgba(52, 211, 153, 0.16);
+  color: var(--mint);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+}
+
+.cal-legend-chip.muted {
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--text-muted);
+}
+
+.cal-banner-link {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(52, 211, 153, 0.32);
+  color: var(--mint);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 5px 9px;
+  border-radius: 9px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.cal-cell.in-cycle {
+  background: rgba(52, 211, 153, 0.06);
+  border-color: rgba(52, 211, 153, 0.16);
+}
+
+.cal-cell.out-cycle {
+  opacity: 0.42;
+}
+
+.cal-cell.out-cycle.selected {
+  opacity: 0.88;
+}
+
+.cal-start-dot {
+  font-size: 9px;
+  font-weight: 800;
+  color: var(--mint);
+  background: var(--mint-soft);
+  padding: 1px 4px;
+  border-radius: 4px;
+  margin-bottom: 2px;
+}
+
+body.theme-light .start-date-banner {
+  background: rgba(217, 119, 6, 0.08);
+  border-color: rgba(217, 119, 6, 0.25);
+}
+
+body.theme-light .start-banner-btn {
+  background: #FFFFFF;
+}
+
+body.theme-light .cal-cycle-banner {
+  background: rgba(5, 150, 105, 0.06);
+  border-color: rgba(5, 150, 105, 0.22);
+}
+
+body.theme-light .cal-banner-link {
+  background: #FFFFFF;
+}
+
+body.theme-light .cal-cell.in-cycle {
+  background: rgba(5, 150, 105, 0.06);
+  border-color: rgba(5, 150, 105, 0.18);
+}

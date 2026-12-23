@@ -33,16 +33,16 @@ const FIXED_CATEGORIES = Object.keys(FIXED_CATEGORY_META);
 const EXPENSE_CATEGORIES = ["식비", "카페/간식", "데이트", "교통", "쇼핑", "생활/마트", "의료/건강", "구독/통신", "문화/여가", "기타"];
 const INCOME_CATEGORIES = ["급여", "용돈", "금융수입", "부수입", "기타수입"];
 
-const APP_UI_VERSION = "v1.0.10";
+const APP_UI_VERSION = "v1.0.11";
 const STORAGE_SEEN_UPDATE_KEY = "moa_ledger_seen_update_version";
 const UPDATE_NOTICE = {
   version: APP_UI_VERSION,
-  date: "2026-12-16",
-  title: "똑똑가계부 v1.0.10 업데이트 안내",
+  date: "2026-12-23",
+  title: "똑똑가계부 v1.0.11 업데이트 안내",
   items: [
-    { tag: "뒤로가기 강화", text: "제스처·3버튼 뒤로가기 모두 안전하게 가로채 모달 닫기 → 이전 탭 → 홈 → 두 번 누르면 종료되도록 보강했어요." },
-    { tag: "APK 버전 확인", text: "설정 하단에서 현재 설치된 APK 버전을 바로 확인할 수 있어요. 뒤로가기 수정 적용을 위해 최신 APK 설치를 권장해요." },
-    { tag: "분석·월급자동", text: "고정지출 카테고리별 총금액 분석과 매달 월급날 자동 수입 기록이 포함되어 있어요." }
+    { tag: "가계부 시작일", text: "월 중간에 가계부를 시작해도 저번 달과 겹치지 않게 '가계부 시작일'을 설정해 이전 내역·고정지출·월급을 집계에서 깔끔하게 제외할 수 있어요." },
+    { tag: "달력 기간 구분", text: "월급날 기준에 맞춰 달력에서 이번 월급 기간은 선명하게, 기간 밖(이전 달/시작일 이전) 날짜는 흐리게 구분해 보여드려요." },
+    { tag: "원터치 설정", text: "설정 > 월급·목표 금액 또는 홈 상단 기간 배지에서 '이번 월급날부터' 버튼 한 번으로 바로 맞출 수 있어요." }
   ]
 };
 const isNative = () => typeof window.AndroidBridge !== "undefined" && window.AndroidBridge.isNativeAndroid();
@@ -52,6 +52,7 @@ const STORAGE_SETTINGS_KEY = "moa_ledger_settings_v1";
 const STORAGE_FIXED_KEY = "moa_ledger_fixed_v1";
 const STORAGE_FIXED_CHECKS_KEY = "moa_ledger_fixed_checks_v1";
 const STORAGE_THEME_KEY = "ddokddok_ledger_theme_v1";
+const STORAGE_START_DATE_KEY = "ddokddok_ledger_start_date_v1";
 
 const state = {
   transactions: [],
@@ -62,7 +63,8 @@ const state = {
     autoPopupEnabled: true,
     pushAlertEnabled: true,
     statusBarEnabled: true,
-    cycleStartDay: 1
+    cycleStartDay: 1,
+    ledgerStartDate: ""
   },
   permissions: {
     notification: true,
@@ -347,6 +349,58 @@ function getCycleStartDay() {
   return Math.min(31, Math.max(1, Math.floor(d)));
 }
 
+function normalizeDateStr(val) {
+  const s = String(val || "").trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : "";
+}
+
+function getLedgerStartDate() {
+  return normalizeDateStr(state.settings && state.settings.ledgerStartDate);
+}
+
+function getEffectiveCycleRange(year, month, startDay = getCycleStartDay()) {
+  const base = getCycleRange(year, month, startDay);
+  const ledgerStart = getLedgerStartDate();
+  if (!ledgerStart) {
+    return {
+      ...base,
+      ledgerStart: "",
+      effectiveStartStr: base.startStr,
+      isBeforeStart: false,
+      clippedByStart: false
+    };
+  }
+  if (base.endStr < ledgerStart) {
+    return {
+      ...base,
+      ledgerStart,
+      effectiveStartStr: base.startStr,
+      isBeforeStart: true,
+      clippedByStart: false
+    };
+  }
+  if (base.startStr < ledgerStart && ledgerStart <= base.endStr) {
+    const [, sm, sd] = ledgerStart.split("-");
+    const [, em, ed] = base.endStr.split("-");
+    return {
+      ...base,
+      ledgerStart,
+      effectiveStartStr: ledgerStart,
+      isBeforeStart: false,
+      clippedByStart: true,
+      shortLabel: `${sm}.${sd} ~ ${em}.${ed}`,
+      fullLabel: `${ledgerStart.replace(/-/g, ".")} ~ ${base.endStr.replace(/-/g, ".")}`
+    };
+  }
+  return {
+    ...base,
+    ledgerStart,
+    effectiveStartStr: base.startStr,
+    isBeforeStart: false,
+    clippedByStart: false
+  };
+}
+
 function getCycleRange(year, month, startDay = getCycleStartDay()) {
   const sDay = Math.min(31, Math.max(1, Number(startDay || 1)));
   const lastOfCur = new Date(year, month, 0).getDate();
@@ -478,10 +532,21 @@ function saveFixedData() {
 }
 
 function loadData() {
+  let savedLocalStartDate = "";
+  try {
+    savedLocalStartDate = normalizeDateStr(localStorage.getItem(STORAGE_START_DATE_KEY));
+  } catch (_) {}
+
   if (isNative()) {
     try {
       state.transactions = JSON.parse(window.AndroidBridge.getTransactionsJson() || "[]");
-      state.settings = JSON.parse(window.AndroidBridge.getSettingsJson() || "{}");
+      const nativeSettings = JSON.parse(window.AndroidBridge.getSettingsJson() || "{}");
+      const nativeStart = normalizeDateStr(nativeSettings.ledgerStartDate);
+      const mergedStart = nativeStart || savedLocalStartDate;
+      state.settings = { ...state.settings, ...nativeSettings, ledgerStartDate: mergedStart };
+      if (nativeStart) {
+        try { localStorage.setItem(STORAGE_START_DATE_KEY, nativeStart); } catch (_) {}
+      }
       state.permissions = JSON.parse(window.AndroidBridge.getPermissionStatusJson() || "{}");
       if (typeof window.AndroidBridge.getAutoBackupStatusJson === "function") {
         state.autoBackup = { ...state.autoBackup, ...JSON.parse(window.AndroidBridge.getAutoBackupStatusJson() || "{}") };
@@ -499,7 +564,14 @@ function loadData() {
     }
     const savedSettings = localStorage.getItem(STORAGE_SETTINGS_KEY);
     if (savedSettings) {
-      state.settings = { ...state.settings, ...JSON.parse(savedSettings) };
+      const parsed = JSON.parse(savedSettings);
+      state.settings = {
+        ...state.settings,
+        ...parsed,
+        ledgerStartDate: normalizeDateStr(parsed.ledgerStartDate) || savedLocalStartDate
+      };
+    } else if (savedLocalStartDate) {
+      state.settings.ledgerStartDate = savedLocalStartDate;
     }
   }
   loadFixedData();
@@ -548,7 +620,14 @@ function deleteTransactionRecord(id) {
 }
 
 function saveSettingsPatch(patch) {
-  state.settings = { ...state.settings, ...patch };
+  const normalizedPatch = { ...patch };
+  if (Object.prototype.hasOwnProperty.call(normalizedPatch, "ledgerStartDate")) {
+    normalizedPatch.ledgerStartDate = normalizeDateStr(normalizedPatch.ledgerStartDate);
+    try {
+      localStorage.setItem(STORAGE_START_DATE_KEY, normalizedPatch.ledgerStartDate);
+    } catch (_) {}
+  }
+  state.settings = { ...state.settings, ...normalizedPatch };
   if (isNative()) {
     window.AndroidBridge.saveSettings(JSON.stringify(state.settings));
   } else {
@@ -559,10 +638,11 @@ function saveSettingsPatch(patch) {
 }
 
 function getMonthTransactions(year, month) {
-  const range = getCycleRange(year, month);
+  const range = getEffectiveCycleRange(year, month);
+  if (range.isBeforeStart) return [];
   return state.transactions.filter(tx => {
     const d = tx.dateStr || "";
-    return d >= range.startStr && d <= range.endStr;
+    return d >= range.effectiveStartStr && d <= range.endStr;
   });
 }
 
@@ -599,8 +679,10 @@ function ensureAutoMonthlySalaryRecord(forceUpdateCurrent = false) {
   const clampedDay = Math.min(payDay, lastDay);
   const dueDateStr = `${ym}-${String(clampedDay).padStart(2, "0")}`;
 
-  // 아직 이번 달 월급날이 도래하지 않았으면 기록하지 않음
+  // 아직 이번 달 월급날이 도래하지 않았거나 가계부 시작일 이전이면 기록하지 않음
+  const ledgerStart = getLedgerStartDate();
   if (dueDateStr > todayStr()) return false;
+  if (ledgerStart && dueDateStr < ledgerStart) return false;
 
   const dueTs = new Date(y, m - 1, clampedDay, 9, 0, 0).getTime();
   const monthIncomes = state.transactions.filter(
@@ -681,7 +763,16 @@ function renderHeader() {
   document.getElementById("month-label").textContent = `${state.viewYear}년 ${state.viewMonth}월`;
 }
 
-function getMonthlyIncomeSummary(monthTx) {
+function getMonthlyIncomeSummary(monthTx, year = state.viewYear, month = state.viewMonth) {
+  const effRange = getEffectiveCycleRange(year, month);
+  if (effRange.isBeforeStart) {
+    return {
+      recordedInc: 0,
+      configuredSalary: Math.max(0, Number(state.settings.monthlySalary || 0)),
+      autoSalaryApplied: false,
+      effectiveIncome: 0
+    };
+  }
   let recordedInc = 0;
   let hasRecordedSalary = false;
   monthTx.forEach(tx => {
@@ -705,7 +796,7 @@ function renderHomeView() {
   monthTx.forEach(tx => {
     if (tx.type !== "income") totalExp += Number(tx.amount);
   });
-  const incInfo = getMonthlyIncomeSummary(monthTx);
+  const incInfo = getMonthlyIncomeSummary(monthTx, state.viewYear, state.viewMonth);
   const totalInc = incInfo.effectiveIncome;
 
   // 고정지출 및 전체 지출(일반+고정) 요약 반영
@@ -747,14 +838,18 @@ function renderHomeView() {
     }
   }
 
-  // 기준일(월급날) 배지 업데이트
+  // 기준일(월급날) & 시작일 배지 업데이트
   const startDay = getCycleStartDay();
-  const cycleRange = getCycleRange(state.viewYear, state.viewMonth, startDay);
+  const cycleRange = getEffectiveCycleRange(state.viewYear, state.viewMonth, startDay);
   const cyclePill = document.getElementById("hero-cycle-pill");
   if (cyclePill) {
-    cyclePill.textContent = startDay === 1
-      ? (incInfo.configuredSalary > 0 ? "💰 월급 설정됨 · 변경" : "📅 1일 기준 · 월급 설정")
-      : `💰 ${cycleRange.shortLabel} · 변경`;
+    if (cycleRange.isBeforeStart) {
+      cyclePill.textContent = `📌 시작일(${cycleRange.ledgerStart.slice(5).replace("-", ".")}) 이전`;
+    } else if (startDay === 1 && !cycleRange.clippedByStart) {
+      cyclePill.textContent = incInfo.configuredSalary > 0 ? "💰 월급 설정됨 · 변경" : "📅 1일 기준 · 월급 설정";
+    } else {
+      cyclePill.textContent = `💰 ${cycleRange.shortLabel} · 변경`;
+    }
   }
 
   const fixedTotalEl = document.getElementById("hero-fixed-total");
@@ -809,12 +904,37 @@ function renderHomeView() {
   const filtered = monthTx.filter(tx => state.filterType === "all" || tx.type === state.filterType);
   const listEl = document.getElementById("tx-list-container");
 
+  // 가계부 시작일 이전이라 숨겨진 내역 안내 배너
+  let startNoticeHtml = "";
+  const ledgerStart = getLedgerStartDate();
+  if (ledgerStart) {
+    const startDot = ledgerStart.replace(/-/g, ".");
+    if (cycleRange.isBeforeStart) {
+      startNoticeHtml = `
+        <div class="start-date-banner">
+          <span>📌 가계부 시작일(<strong>${startDot}</strong>) 이전 기간이라 집계에서 제외되었어요.</span>
+          <button type="button" class="start-banner-btn" onclick="openPaydayModal()">변경</button>
+        </div>`;
+    } else if (cycleRange.clippedByStart) {
+      const hiddenCount = state.transactions.filter(tx => {
+        const d = tx.dateStr || "";
+        return d >= cycleRange.startStr && d < ledgerStart;
+      }).length;
+      startNoticeHtml = `
+        <div class="start-date-banner">
+          <span>📌 <strong>${startDot}</strong>부터 집계 중${hiddenCount > 0 ? ` (이전 ${hiddenCount}건 자동 제외)` : ""}</span>
+          <button type="button" class="start-banner-btn" onclick="openPaydayModal()">변경</button>
+        </div>`;
+    }
+  }
+
   if (filtered.length === 0) {
-    listEl.innerHTML = `
+    listEl.innerHTML = `${startNoticeHtml}
       <div class="empty-state">
         <div style="font-size:28px;margin-bottom:8px;">💳</div>
-        아직 기록된 내역이 없어요.<br>
-        카드를 사용하면 자동으로 팝업이 뜨며, 우측 하단 <strong>+</strong> 버튼으로 직접 추가할 수도 있어요!
+        ${cycleRange.isBeforeStart
+          ? `이 기간은 설정한 가계부 시작일(<strong>${escapeHtml(ledgerStart)}</strong>) 이전이에요.<br>달력이나 통합검색에서 과거 기록은 언제든 볼 수 있어요.`
+          : `아직 기록된 내역이 없어요.<br>카드를 사용하면 자동으로 팝업이 뜨며, 우측 하단 <strong>+</strong> 버튼으로 직접 추가할 수도 있어요!`}
       </div>`;
     return;
   }
@@ -829,7 +949,7 @@ function renderHomeView() {
   const sortedDates = Object.keys(grouped).sort((a, b) => b.localeCompare(a));
   const today = todayStr();
 
-  listEl.innerHTML = sortedDates.map(dateKey => {
+  listEl.innerHTML = startNoticeHtml + sortedDates.map(dateKey => {
     const items = grouped[dateKey].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
     let dayExp = 0;
     let dayInc = 0;
@@ -893,7 +1013,40 @@ function renderCalendarView() {
   const daysInMonth = new Date(year, month, 0).getDate();
   const monthTx = getCalendarMonthTransactions(year, month);
   const startDay = getCycleStartDay();
+  const ledgerStart = getLedgerStartDate();
+  const effRange = getEffectiveCycleRange(year, month, startDay);
   const paydayInThisMonth = startDay > 1 ? Math.min(startDay, daysInMonth) : 0;
+  const hasScopeHighlight = startDay > 1 || !!ledgerStart;
+
+  // 달력 상단 월급 기간 / 시작일 안내 배너
+  const bannerEl = document.getElementById("calendar-cycle-banner");
+  if (bannerEl) {
+    if (hasScopeHighlight) {
+      const nextMonthNum = month === 12 ? 1 : month + 1;
+      const prevEndDay = Math.max(1, startDay - 1);
+      const nextLinkHtml = startDay > 1 && !effRange.isBeforeStart
+        ? `<button type="button" class="cal-banner-link" onclick="changeMonth(1)">${nextMonthNum}월 1~${prevEndDay}일 ›</button>`
+        : "";
+      const titleText = effRange.isBeforeStart
+        ? `📌 시작일(${ledgerStart.replace(/-/g, ".")}) 이전 달`
+        : (startDay > 1
+          ? `💰 ${month}월 월급 기간: ${effRange.shortLabel}`
+          : `📌 ${ledgerStart.replace(/-/g, ".")}부터 집계 중`);
+      bannerEl.style.display = "flex";
+      bannerEl.innerHTML = `
+        <div class="cal-banner-left">
+          <div class="cal-banner-title">${titleText}</div>
+          <div class="cal-banner-legend">
+            <span class="cal-legend-chip active">이번 집계 기간</span>
+            <span class="cal-legend-chip muted">${ledgerStart ? "다른 기간 · 시작일 이전" : "이전 월급 기간"}</span>
+          </div>
+        </div>
+        ${nextLinkHtml}`;
+    } else {
+      bannerEl.style.display = "none";
+      bannerEl.innerHTML = "";
+    }
+  }
 
   const byDay = {};
   monthTx.forEach(tx => {
@@ -913,13 +1066,24 @@ function renderCalendarView() {
     const dateKey = `${year}-${String(month).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
     const info = byDay[dateKey];
     const classes = ["cal-cell"];
+    if (hasScopeHighlight) {
+      const isBeforeStart = !!(ledgerStart && dateKey < ledgerStart);
+      const isInCycle = !effRange.isBeforeStart && dateKey >= effRange.effectiveStartStr && dateKey <= effRange.endStr;
+      if (isInCycle) {
+        classes.push("in-cycle");
+      } else {
+        classes.push("out-cycle");
+        if (isBeforeStart) classes.push("before-start");
+      }
+    }
     if (dateKey === today) classes.push("today");
     if (dateKey === state.selectedDate) classes.push("selected");
+    const isStartMark = ledgerStart && dateKey === ledgerStart;
 
     cells += `
       <div class="${classes.join(" ")}" onclick="selectCalendarDate('${dateKey}')">
         <div class="cal-day-num">${d}</div>
-        ${d === paydayInThisMonth ? `<div class="cal-payday-dot">월급일</div>` : ""}
+        ${isStartMark ? `<div class="cal-start-dot">시작일</div>` : (d === paydayInThisMonth ? `<div class="cal-payday-dot">월급일</div>` : "")}
         ${info && info.exp > 0 ? `<div class="cal-sum exp">-${shortWon(info.exp)}</div>` : ""}
         ${info && info.inc > 0 ? `<div class="cal-sum inc">+${shortWon(info.inc)}</div>` : ""}
       </div>`;
@@ -928,7 +1092,16 @@ function renderCalendarView() {
   document.getElementById("calendar-grid").innerHTML = cells;
 
   const selectedItems = (byDay[state.selectedDate] && byDay[state.selectedDate].items) || [];
-  document.getElementById("calendar-selected-title").textContent = `${state.selectedDate} 내역 (${selectedItems.length}건)`;
+  let selectedScopeNote = "";
+  if (ledgerStart && state.selectedDate < ledgerStart) {
+    selectedScopeNote = " · 시작일 이전(집계 제외)";
+  } else if (startDay > 1 && state.selectedDate) {
+    const selInCur = !effRange.isBeforeStart && state.selectedDate >= effRange.effectiveStartStr && state.selectedDate <= effRange.endStr;
+    if (!selInCur && state.selectedDate.startsWith(`${year}-${String(month).padStart(2, "0")}`)) {
+      selectedScopeNote = " · 이전 월급 기간";
+    }
+  }
+  document.getElementById("calendar-selected-title").textContent = `${state.selectedDate} 내역 (${selectedItems.length}건)${selectedScopeNote}`;
   document.getElementById("calendar-selected-list").innerHTML = selectedItems.length
     ? `<div class="day-card">${selectedItems.map(renderTxRow).join("")}</div>`
     : `<div class="empty-state">선택한 날짜에 기록된 내역이 없습니다.</div>`;
@@ -1071,6 +1244,8 @@ function getFixedOccurrenceDateInCycle(payDay, year, month, startDay = getCycleS
 function getFixedSummaryForMonth(year, month) {
   const ym = getMonthKey(year, month);
   const startDay = getCycleStartDay();
+  const effRange = getEffectiveCycleRange(year, month, startDay);
+  const ledgerStart = effRange.ledgerStart;
   const sorted = [...(state.fixedExpenses || [])].sort((a, b) => {
     const da = getFixedOccurrenceDateInCycle(a.payDay, year, month, startDay).getTime();
     const db = getFixedOccurrenceDateInCycle(b.payDay, year, month, startDay).getTime();
@@ -1085,8 +1260,13 @@ function getFixedSummaryForMonth(year, month) {
     const inst = getInstallmentInfo(item, year, month);
     const checkRec = getFixedCheckRecord(ym, item.id);
     const occDate = getFixedOccurrenceDateInCycle(item.payDay, year, month, startDay);
+    const occDateStr = formatDate(occDate);
+    const beforeStart = !!(ledgerStart && (effRange.isBeforeStart || occDateStr < ledgerStart));
+    const effectiveInst = beforeStart
+      ? { ...inst, active: false, state: "before_start", label: "시작일 이전 제외" }
+      : inst;
     const amount = Number(item.amount || 0);
-    if (inst.active) {
+    if (effectiveInst.active) {
       totalCount++;
       totalAmount += amount;
       if (checkRec.checked) {
@@ -1094,7 +1274,7 @@ function getFixedSummaryForMonth(year, month) {
         paidAmount += amount;
       }
     }
-    return { item, inst, checkRec, occDate };
+    return { item, inst: effectiveInst, checkRec, occDate, beforeStart };
   });
 
   return {
@@ -1143,9 +1323,12 @@ function renderFixedView() {
   const cycleTagEl = document.getElementById("fixed-cycle-tag");
   if (cycleTagEl) {
     const startDay = getCycleStartDay();
-    if (startDay > 1) {
-      const range = getCycleRange(state.viewYear, state.viewMonth, startDay);
-      cycleTagEl.textContent = range.shortLabel;
+    const effRange = getEffectiveCycleRange(state.viewYear, state.viewMonth, startDay);
+    if (effRange.isBeforeStart) {
+      cycleTagEl.textContent = `시작일(${effRange.ledgerStart.slice(5).replace("-", ".")}) 이전`;
+      cycleTagEl.style.display = "inline-block";
+    } else if (startDay > 1 || effRange.clippedByStart) {
+      cycleTagEl.textContent = effRange.shortLabel;
       cycleTagEl.style.display = "inline-block";
     } else {
       cycleTagEl.textContent = "";
@@ -1732,18 +1915,25 @@ function renderSettingsView() {
   const savInput = document.getElementById("input-savings-goal");
   if (savInput) savInput.value = savingsVal > 0 ? formatNumberWithCommas(savingsVal) : "";
 
-  // 월급날(기준 시작일) 및 월급 자동 계산 UI 동기화
+  // 월급날(기준 시작일) & 가계부 시작일 & 월급 자동 계산 UI 동기화
   populateFixedPayDayOptions();
   const startDay = getCycleStartDay();
+  const ledgerStart = getLedgerStartDate();
   const fixedSummary = getFixedSummaryForMonth(state.viewYear, state.viewMonth);
   const cycleSel = document.getElementById("settings-cycle-day");
   if (cycleSel) cycleSel.value = String(startDay);
+  const startDateInput = document.getElementById("settings-start-date");
+  if (startDateInput) startDateInput.value = ledgerStart;
   const cycleBadge = document.getElementById("settings-cycle-badge");
   if (cycleBadge) cycleBadge.textContent = startDay === 1 ? "매월 1일 기준" : `매월 ${startDay}일 기준`;
   const cyclePrev = document.getElementById("settings-cycle-preview");
   if (cyclePrev) {
-    const range = getCycleRange(state.viewYear, state.viewMonth, startDay);
-    cyclePrev.textContent = `현재 적용 기간: ${range.fullLabel}`;
+    const range = getEffectiveCycleRange(state.viewYear, state.viewMonth, startDay);
+    cyclePrev.textContent = ledgerStart
+      ? (range.isBeforeStart
+        ? `시작일(${ledgerStart.replace(/-/g, ".")}) 이전 기간 (집계 제외)`
+        : `현재 적용 기간: ${range.fullLabel} · ${ledgerStart.replace(/-/g, ".")}부터 집계`)
+      : `현재 적용 기간: ${range.fullLabel}`;
   }
   document.querySelectorAll("[data-quick-day]").forEach(btn => {
     btn.classList.toggle("selected", Number(btn.dataset.quickDay) === startDay);
@@ -2449,7 +2639,7 @@ function applyRecommendedBudget() {
 }
 
 /* =========================================================
-   월급날(한 달 기준일) & 월급 금액 자유 지정
+   월급날(한 달 기준일) & 가계부 시작일 & 월급 금액 자유 지정
    ========================================================= */
 function saveCycleStartDay(dayVal) {
   const day = Math.min(31, Math.max(1, parseInt(dayVal, 10) || 1));
@@ -2457,10 +2647,39 @@ function saveCycleStartDay(dayVal) {
   syncViewToActiveCycle();
   ensureAutoMonthlySalaryRecord(true);
   renderAll();
-  const range = getCycleRange(state.viewYear, state.viewMonth, day);
+  const range = getEffectiveCycleRange(state.viewYear, state.viewMonth, day);
   showToast(day === 1
     ? "매월 1일(달력 기준)으로 변경했어요"
     : `월급날 기준을 매월 ${day}일 (${range.shortLabel})로 맞췄어요 💰`);
+}
+
+function saveLedgerStartDate(dateVal) {
+  const normalized = normalizeDateStr(dateVal);
+  saveSettingsPatch({ ledgerStartDate: normalized });
+  syncViewToActiveCycle();
+  ensureAutoMonthlySalaryRecord(false);
+  renderAll();
+  showToast(normalized
+    ? `가계부 시작일을 ${normalized.replace(/-/g, ".")}로 설정했어요 (이전 내역 집계 제외) ✨`
+    : "가계부 시작일 제한을 해제했어요 (전체 기간 집계)");
+}
+
+function getCurrentActivePaydayStartStr(day = getCycleStartDay()) {
+  const active = getActiveCycleForDate(new Date(), day);
+  return getCycleRange(active.year, active.month, day).startStr;
+}
+
+function setLedgerStartToCurrentPayday() {
+  const startStr = getCurrentActivePaydayStartStr(getCycleStartDay());
+  saveLedgerStartDate(startStr);
+}
+
+function setLedgerStartToToday() {
+  saveLedgerStartDate(todayStr());
+}
+
+function clearLedgerStartDate() {
+  saveLedgerStartDate("");
 }
 
 function openPaydayModal() {
@@ -2470,6 +2689,8 @@ function openPaydayModal() {
   const salEl = document.getElementById("payday-modal-salary");
   const curSal = Number(state.settings.monthlySalary || 0);
   if (salEl) salEl.value = curSal > 0 ? formatNumberWithCommas(curSal) : "";
+  const startEl = document.getElementById("payday-modal-start-date");
+  if (startEl) startEl.value = getLedgerStartDate();
   updatePaydayModalPreview();
   const modal = document.getElementById("payday-modal");
   if (modal) modal.classList.add("open");
@@ -2486,6 +2707,21 @@ function pickPaydayModalDay(day) {
   updatePaydayModalPreview();
 }
 
+function pickPaydayModalStartMode(mode) {
+  const startEl = document.getElementById("payday-modal-start-date");
+  if (!startEl) return;
+  const sel = document.getElementById("payday-modal-select");
+  const day = Math.min(31, Math.max(1, parseInt(sel ? sel.value : getCycleStartDay(), 10) || 1));
+  if (mode === "payday") {
+    startEl.value = getCurrentActivePaydayStartStr(day);
+  } else if (mode === "today") {
+    startEl.value = todayStr();
+  } else {
+    startEl.value = "";
+  }
+  updatePaydayModalPreview();
+}
+
 function updatePaydayModalPreview() {
   const sel = document.getElementById("payday-modal-select");
   const prev = document.getElementById("payday-modal-preview");
@@ -2493,6 +2729,7 @@ function updatePaydayModalPreview() {
   const day = Math.min(31, Math.max(1, parseInt(sel.value, 10) || 1));
   const active = getActiveCycleForDate(new Date(), day);
   const range = getCycleRange(active.year, active.month, day);
+  const startDate = normalizeDateStr((document.getElementById("payday-modal-start-date") || {}).value);
   const rawSal = String((document.getElementById("payday-modal-salary") || {}).value || "").replace(/[^0-9]/g, "");
   const sal = rawSal ? parseInt(rawSal, 10) : 0;
   const fixedSummary = getFixedSummaryForMonth(active.year, active.month);
@@ -2500,6 +2737,9 @@ function updatePaydayModalPreview() {
   let html = day === 1
     ? `적용 기간: 매월 1일 ~ 말일 (${range.fullLabel})`
     : `적용 기간: 매월 ${day}일 시작 (${range.fullLabel})`;
+  if (startDate) {
+    html += `<br>📌 집계 시작일: <strong>${startDate.replace(/-/g, ".")}</strong> 이후 내역만 계산`;
+  }
   if (sal > 0) {
     html += `<br>월급 ${won(sal)} − 고정지출 ${won(fixedSummary.totalAmount)} = 생활 가능액 ${won(sal - fixedSummary.totalAmount)}`;
   }
@@ -2511,17 +2751,21 @@ function applyPaydayModal() {
   const day = Math.min(31, Math.max(1, parseInt(sel ? sel.value : 1, 10) || 1));
   const rawSal = String((document.getElementById("payday-modal-salary") || {}).value || "").replace(/[^0-9]/g, "");
   const sal = rawSal ? parseInt(rawSal, 10) : 0;
+  const startDate = normalizeDateStr((document.getElementById("payday-modal-start-date") || {}).value);
   closePaydayModal();
-  saveSettingsPatch({ cycleStartDay: day, monthlySalary: sal });
+  saveSettingsPatch({ cycleStartDay: day, monthlySalary: sal, ledgerStartDate: startDate });
   syncViewToActiveCycle();
   const autoAdded = ensureAutoMonthlySalaryRecord(true);
   renderAll();
-  const range = getCycleRange(state.viewYear, state.viewMonth, day);
+  const range = getEffectiveCycleRange(state.viewYear, state.viewMonth, day);
+  const startSuffix = startDate ? ` · ${startDate.replace(/-/g, ".")}부터 집계` : "";
   showToast(sal > 0
     ? (autoAdded
-      ? `매월 ${day}일 · 월급 ${won(sal)} 자동 수입이 기록되었어요 💰`
-      : `매월 ${day}일 · 월급 ${won(sal)} 설정 완료! 매달 자동 수입으로 잡혀요 💰`)
-    : (day === 1 ? "매월 1일(달력 기준)으로 변경했어요" : `월급날 기준을 매월 ${day}일 (${range.shortLabel})로 맞췄어요 💰`));
+      ? `매월 ${day}일 · 월급 ${won(sal)} 자동 수입이 기록되었어요${startSuffix} 💰`
+      : `매월 ${day}일 · 월급 ${won(sal)} 설정 완료${startSuffix} 💰`)
+    : (day === 1
+      ? `매월 1일(달력 기준)으로 변경했어요${startSuffix}`
+      : `월급날 기준을 매월 ${day}일 (${range.shortLabel})로 맞췄어요${startSuffix} 💰`));
 }
 
 function exportJsonBackup() {
@@ -2529,6 +2773,7 @@ function exportJsonBackup() {
     exportedAt: new Date().toISOString(),
     appName: "똑똑가계부",
     cycleStartDay: getCycleStartDay(),
+    ledgerStartDate: getLedgerStartDate(),
     monthlySalary: Number(state.settings.monthlySalary || 0),
     monthlyBudget: Number(state.settings.monthlyBudget || 1500000),
     savingsGoal: Number(state.settings.savingsGoal || 0),
@@ -2707,6 +2952,9 @@ function restoreTransactionsFromJsonText(rawText) {
     const settingsPatch = {};
     if (parsed && Number(parsed.cycleStartDay) >= 1 && Number(parsed.cycleStartDay) <= 31) {
       settingsPatch.cycleStartDay = Number(parsed.cycleStartDay);
+    }
+    if (parsed && typeof parsed.ledgerStartDate === "string") {
+      settingsPatch.ledgerStartDate = normalizeDateStr(parsed.ledgerStartDate);
     }
     if (parsed && Number(parsed.monthlySalary) >= 0 && parsed.monthlySalary !== undefined) {
       settingsPatch.monthlySalary = Number(parsed.monthlySalary);

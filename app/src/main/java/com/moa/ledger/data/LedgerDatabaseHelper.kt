@@ -24,6 +24,7 @@ class LedgerDatabaseHelper(context: Context) :
         private const val KEY_STATUS_BAR = "status_bar_enabled"
         private const val KEY_FIXED_DATA = "fixed_expenses_json"
         private const val KEY_CYCLE_START_DAY = "cycle_start_day"
+        private const val KEY_LEDGER_START_DATE = "ledger_start_date"
         private const val KEY_MONTHLY_SALARY = "monthly_salary"
         private const val KEY_SAVINGS_GOAL = "monthly_savings_goal"
 
@@ -245,6 +246,19 @@ class LedgerDatabaseHelper(context: Context) :
             .edit().putInt(KEY_CYCLE_START_DAY, day.coerceIn(1, 31)).apply()
     }
 
+    fun getLedgerStartDate(): String {
+        val raw = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_LEDGER_START_DATE, "") ?: ""
+        return if (Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(raw.trim())) raw.trim() else ""
+    }
+
+    fun setLedgerStartDate(dateStr: String) {
+        val cleaned = dateStr.trim()
+        val valid = if (Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(cleaned)) cleaned else ""
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putString(KEY_LEDGER_START_DATE, valid).apply()
+    }
+
     fun getMonthlySalary(): Long {
         return appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getLong(KEY_MONTHLY_SALARY, 0L).coerceAtLeast(0L)
@@ -283,6 +297,8 @@ class LedgerDatabaseHelper(context: Context) :
         val dueDateStr = String.format(Locale.KOREA, "%s-%02d", ym, clampedDay)
 
         if (dueDateStr > todayDateStr()) return false
+        val ledgerStart = getLedgerStartDate()
+        if (ledgerStart.isNotEmpty() && dueDateStr < ledgerStart) return false
 
         val db = readableDatabase
         db.rawQuery(

@@ -427,6 +427,7 @@ class MainActivity : AppCompatActivity() {
                 put("pushAlertEnabled", db.isPushAlertEnabled())
                 put("statusBarEnabled", db.isStatusBarEnabled())
                 put("cycleStartDay", db.getCycleStartDay())
+                put("ledgerStartDate", db.getLedgerStartDate())
             }.toString()
         }
 
@@ -439,6 +440,7 @@ class MainActivity : AppCompatActivity() {
             if (obj.has("autoPopupEnabled")) db.setAutoPopupEnabled(obj.getBoolean("autoPopupEnabled"))
             if (obj.has("pushAlertEnabled")) db.setPushAlertEnabled(obj.getBoolean("pushAlertEnabled"))
             if (obj.has("cycleStartDay")) db.setCycleStartDay(obj.optInt("cycleStartDay", 1))
+            if (obj.has("ledgerStartDate")) db.setLedgerStartDate(obj.optString("ledgerStartDate", ""))
             if (obj.has("statusBarEnabled")) {
                 val enabled = obj.getBoolean("statusBarEnabled")
                 db.setStatusBarEnabled(enabled)
