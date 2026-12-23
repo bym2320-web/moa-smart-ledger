@@ -33,16 +33,17 @@ const FIXED_CATEGORIES = Object.keys(FIXED_CATEGORY_META);
 const EXPENSE_CATEGORIES = ["식비", "카페/간식", "데이트", "교통", "쇼핑", "생활/마트", "의료/건강", "구독/통신", "문화/여가", "기타"];
 const INCOME_CATEGORIES = ["급여", "용돈", "금융수입", "부수입", "기타수입"];
 
-const APP_UI_VERSION = "v1.0.11";
+const APP_UI_VERSION = "v1.0.12";
+const REMOTE_VERSION_URL = "https://bym2320-web.github.io/moa-smart-ledger/version.json";
 const STORAGE_SEEN_UPDATE_KEY = "moa_ledger_seen_update_version";
 const UPDATE_NOTICE = {
   version: APP_UI_VERSION,
   date: "2026-12-23",
-  title: "똑똑가계부 v1.0.11 업데이트 안내",
+  title: "똑똑가계부 v1.0.12 업데이트 안내",
   items: [
-    { tag: "가계부 시작일", text: "월 중간에 가계부를 시작해도 저번 달과 겹치지 않게 '가계부 시작일'을 설정해 이전 내역·고정지출·월급을 집계에서 깔끔하게 제외할 수 있어요." },
-    { tag: "달력 기간 구분", text: "월급날 기준에 맞춰 달력에서 이번 월급 기간은 선명하게, 기간 밖(이전 달/시작일 이전) 날짜는 흐리게 구분해 보여드려요." },
-    { tag: "원터치 설정", text: "설정 > 월급·목표 금액 또는 홈 상단 기간 배지에서 '이번 월급날부터' 버튼 한 번으로 바로 맞출 수 있어요." }
+    { tag: "목표 저축 통합", text: "별도 목표 지출 입력을 없애고 '월급 − 고정지출 − 목표 저축'으로 이번 달 남은 생활비가 자동 계산되도록 단순화했어요." },
+    { tag: "설정 다이어트", text: "복잡했던 설정 화면을 월급·목표 저축·시작일 중심으로 깔끔하게 정리하고, 설정 탭에서 + 버튼이 새로고침을 가리지 않게 고쳤어요." },
+    { tag: "자동 업데이트 알림", text: "새 버전이 올라오면 새로고침을 누르지 않아도 상단에 업데이트 푸시 버튼이 자동으로 떠서 원터치로 바로 적용할 수 있어요." }
   ]
 };
 const isNative = () => typeof window.AndroidBridge !== "undefined" && window.AndroidBridge.isNativeAndroid();
@@ -816,9 +817,7 @@ function renderHomeView() {
 
   const balLabelEl = document.getElementById("hero-balance-label");
   if (balLabelEl) {
-    balLabelEl.textContent = incInfo.configuredSalary > 0
-      ? "이번 달 전체 남은 돈 (월급 기준)"
-      : "이번 달 전체 남은 돈 (수입 - 전체 지출)";
+    balLabelEl.textContent = "이번 달 총 남은 돈 (수입 − 전체 지출)";
   }
 
   const salBadgeEl = document.getElementById("hero-salary-badge");
@@ -826,12 +825,17 @@ function renderHomeView() {
     salBadgeEl.style.display = incInfo.autoSalaryApplied ? "inline-block" : "none";
   }
 
+  const savingsGoal = Math.max(0, Number(state.settings.savingsGoal || 0));
+  const livingLimit = totalInc - fixedSummary.totalAmount - savingsGoal;
+  const remain = livingLimit - totalExp;
+
   const salSubEl = document.getElementById("hero-salary-sub");
   if (salSubEl) {
-    if (incInfo.configuredSalary > 0) {
-      const availAfterFixed = incInfo.configuredSalary - fixedSummary.totalAmount;
+    if (totalInc > 0) {
       salSubEl.style.display = "block";
-      salSubEl.innerHTML = `월급 ${won(incInfo.configuredSalary)} − 고정지출 ${won(fixedSummary.totalAmount)} = 생활 가능액 <strong>${won(availAfterFixed)}</strong>`;
+      salSubEl.innerHTML = savingsGoal > 0
+        ? `수입 ${won(totalInc)} − 고정 ${won(fixedSummary.totalAmount)} − 저축 ${won(savingsGoal)} = 한도 <strong>${won(livingLimit)}</strong>`
+        : `수입 ${won(totalInc)} − 고정지출 ${won(fixedSummary.totalAmount)} = 생활 가능액 <strong>${won(livingLimit)}</strong>`;
     } else {
       salSubEl.style.display = "none";
       salSubEl.textContent = "";
@@ -863,37 +867,63 @@ function renderHomeView() {
   }
   if (allExpEl) allExpEl.textContent = won(allExp);
 
-  // 상단 메인: 이번 달 남은 목표 지출 & 사용률 바
-  const budget = Number(state.settings.monthlyBudget || 1500000);
-  const pct = budget > 0 ? Math.min(100, Math.round((totalExp / budget) * 100)) : 0;
-  const remain = budget - totalExp;
+  // 상단 메인: 목표 저축 기준 이번 달 남은 생활비 & 사용률 바
+  const mainLabelEl = document.getElementById("hero-main-label");
+  if (mainLabelEl) {
+    mainLabelEl.textContent = savingsGoal > 0
+      ? "이번 달 남은 생활비 (목표 저축 제외)"
+      : "이번 달 남은 생활비";
+  }
 
   const budgetRemainLg = document.getElementById("hero-budget-remain-lg");
   if (budgetRemainLg) {
-    budgetRemainLg.textContent = remain >= 0 ? won(remain) : `-${won(Math.abs(remain))} 초과`;
-    budgetRemainLg.classList.toggle("over", remain < 0);
+    if (totalInc <= 0 && allExp === 0 && savingsGoal === 0) {
+      budgetRemainLg.textContent = "0원";
+      budgetRemainLg.classList.remove("over");
+    } else {
+      budgetRemainLg.textContent = remain >= 0 ? won(remain) : `-${won(Math.abs(remain))} 초과`;
+      budgetRemainLg.classList.toggle("over", remain < 0);
+    }
   }
 
-  document.getElementById("budget-summary-left").innerHTML = `목표 지출 ${won(budget)} 중 <strong>${pct}%</strong> 사용`;
+  let pct = 0;
+  const summaryLeftEl = document.getElementById("budget-summary-left");
+  if (livingLimit > 0) {
+    pct = Math.min(100, Math.max(0, Math.round((totalExp / livingLimit) * 100)));
+    if (summaryLeftEl) {
+      summaryLeftEl.innerHTML = `생활비 한도 ${won(livingLimit)} 중 <strong>${pct}%</strong> 사용`;
+    }
+  } else if (totalInc <= 0) {
+    pct = 0;
+    if (summaryLeftEl) {
+      summaryLeftEl.innerHTML = `설정에서 <strong>월급·목표 저축</strong>을 입력하면 자동 계산돼요`;
+    }
+  } else {
+    pct = totalExp > 0 ? 100 : 0;
+    if (summaryLeftEl) {
+      summaryLeftEl.innerHTML = `생활비 한도 부족 · 일반 지출 <strong>${won(totalExp)}</strong> 사용`;
+    }
+  }
+
   const rightBtn = document.getElementById("budget-summary-right");
-  if (rightBtn) rightBtn.textContent = "목표 변경 ›";
+  if (rightBtn) rightBtn.textContent = "목표 설정 ›";
 
   const fill = document.getElementById("budget-progress-fill");
-  fill.style.width = `${pct}%`;
-  fill.classList.remove("warn", "over");
-  if (pct >= 100) fill.classList.add("over");
-  else if (pct >= 75) fill.classList.add("warn");
+  if (fill) {
+    fill.style.width = `${pct}%`;
+    fill.classList.remove("warn", "over");
+    if (remain < 0 || pct >= 100) fill.classList.add("over");
+    else if (pct >= 75) fill.classList.add("warn");
+  }
 
-  const savingsGoal = Math.max(0, Number(state.settings.savingsGoal || 0));
   const savingsRow = document.getElementById("hero-savings-row");
   if (savingsRow) {
     if (savingsGoal > 0) {
-      const gap = net - savingsGoal;
       savingsRow.style.display = "flex";
-      savingsRow.classList.toggle("warn", gap < 0);
-      savingsRow.innerHTML = gap >= 0
-        ? `<span>🎯 목표 저축 ${won(savingsGoal)}</span><strong>달성 중 (여유 +${won(gap)})</strong>`
-        : `<span>🎯 목표 저축 ${won(savingsGoal)}</span><strong>${won(Math.abs(gap))} 부족</strong>`;
+      savingsRow.classList.toggle("warn", remain < 0);
+      savingsRow.innerHTML = remain >= 0
+        ? `<span>🎯 목표 저축 ${won(savingsGoal)}</span><strong>유지 중 (여유 +${won(remain)})</strong>`
+        : `<span>🎯 목표 저축 ${won(savingsGoal)}</span><strong>${won(Math.abs(remain))} 부족</strong>`;
     } else {
       savingsRow.style.display = "none";
       savingsRow.innerHTML = "";
@@ -1903,19 +1933,21 @@ function renderAnalyticsView() {
 }
 
 function renderSettingsView() {
-  document.getElementById("toggle-auto-popup").checked = !!state.settings.autoPopupEnabled;
-  document.getElementById("toggle-push-alert").checked = !!state.settings.pushAlertEnabled;
-  document.getElementById("toggle-status-bar").checked = !!state.settings.statusBarEnabled;
-  const budgetVal = Number(state.settings.monthlyBudget || 1500000);
+  const autoPopupEl = document.getElementById("toggle-auto-popup");
+  const pushAlertEl = document.getElementById("toggle-push-alert");
+  const statusBarEl = document.getElementById("toggle-status-bar");
+  if (autoPopupEl) autoPopupEl.checked = !!state.settings.autoPopupEnabled;
+  if (pushAlertEl) pushAlertEl.checked = !!state.settings.pushAlertEnabled;
+  if (statusBarEl) statusBarEl.checked = !!state.settings.statusBarEnabled;
+
   const salaryVal = Math.max(0, Number(state.settings.monthlySalary || 0));
   const savingsVal = Math.max(0, Number(state.settings.savingsGoal || 0));
-  document.getElementById("input-monthly-budget").value = formatNumberWithCommas(budgetVal);
   const salInput = document.getElementById("input-monthly-salary");
   if (salInput) salInput.value = salaryVal > 0 ? formatNumberWithCommas(salaryVal) : "";
   const savInput = document.getElementById("input-savings-goal");
   if (savInput) savInput.value = savingsVal > 0 ? formatNumberWithCommas(savingsVal) : "";
 
-  // 월급날(기준 시작일) & 가계부 시작일 & 월급 자동 계산 UI 동기화
+  // 월급날(기준 시작일) & 가계부 시작일 & 목표 저축 자동 계산 UI 동기화
   populateFixedPayDayOptions();
   const startDay = getCycleStartDay();
   const ledgerStart = getLedgerStartDate();
@@ -1925,51 +1957,27 @@ function renderSettingsView() {
   const startDateInput = document.getElementById("settings-start-date");
   if (startDateInput) startDateInput.value = ledgerStart;
   const cycleBadge = document.getElementById("settings-cycle-badge");
-  if (cycleBadge) cycleBadge.textContent = startDay === 1 ? "매월 1일 기준" : `매월 ${startDay}일 기준`;
+  if (cycleBadge) cycleBadge.textContent = startDay === 1 ? "매월 1일" : `매월 ${startDay}일`;
   const cyclePrev = document.getElementById("settings-cycle-preview");
   if (cyclePrev) {
     const range = getEffectiveCycleRange(state.viewYear, state.viewMonth, startDay);
     cyclePrev.textContent = ledgerStart
       ? (range.isBeforeStart
         ? `시작일(${ledgerStart.replace(/-/g, ".")}) 이전 기간 (집계 제외)`
-        : `현재 적용 기간: ${range.fullLabel} · ${ledgerStart.replace(/-/g, ".")}부터 집계`)
-      : `현재 적용 기간: ${range.fullLabel}`;
-  }
-  document.querySelectorAll("[data-quick-day]").forEach(btn => {
-    btn.classList.toggle("selected", Number(btn.dataset.quickDay) === startDay);
-  });
-
-  const salCalcBox = document.getElementById("settings-salary-calc-box");
-  if (salCalcBox) {
-    if (salaryVal > 0) {
-      const afterFixed = salaryVal - fixedSummary.totalAmount;
-      salCalcBox.style.display = "block";
-      salCalcBox.innerHTML = `
-        <div class="salary-calc-row"><span>설정된 월급</span><span>${won(salaryVal)}</span></div>
-        <div class="salary-calc-row"><span>이번 달 고정지출</span><span style="color:var(--gold);">- ${won(fixedSummary.totalAmount)}</span></div>
-        <div class="salary-calc-row highlight"><span>고정지출 제외 생활 가능액</span><strong>${won(afterFixed)}</strong></div>`;
-    } else {
-      salCalcBox.style.display = "none";
-      salCalcBox.innerHTML = "";
-    }
+        : `적용 기간: ${range.fullLabel} · ${ledgerStart.replace(/-/g, ".")}부터`)
+      : `적용 기간: ${range.fullLabel}`;
   }
 
   const goalSummary = document.getElementById("settings-goal-summary");
   if (goalSummary) {
     if (salaryVal > 0) {
-      const afterFixed = salaryVal - fixedSummary.totalAmount;
-      if (savingsVal > 0) {
-        const recBudget = Math.max(0, afterFixed - savingsVal);
-        goalSummary.innerHTML = `
-          <div class="salary-calc-row"><span>목표 저축 반영 추천 생활비</span><strong style="color:var(--mint);">${won(recBudget)}</strong></div>
-          <div class="salary-calc-row"><span>현재 설정 목표 지출</span><span>${won(budgetVal)}</span></div>`;
-      } else {
-        const expectedSave = afterFixed - budgetVal;
-        goalSummary.innerHTML = `
-          <div class="salary-calc-row"><span>목표 지출대로 쓰면 예상 남는 돈</span><strong style="color:${expectedSave >= 0 ? "var(--mint)" : "var(--coral)"};">${expectedSave >= 0 ? "+" : "-"}${won(Math.abs(expectedSave))}</strong></div>`;
-      }
+      const livingLimit = salaryVal - fixedSummary.totalAmount - savingsVal;
+      goalSummary.innerHTML = `
+        <div class="salary-calc-row"><span>이번 달 고정지출</span><span style="color:var(--gold);">- ${won(fixedSummary.totalAmount)}</span></div>
+        ${savingsVal > 0 ? `<div class="salary-calc-row"><span>목표 저축</span><span style="color:var(--blue);">- ${won(savingsVal)}</span></div>` : ""}
+        <div class="salary-calc-row highlight"><span>쓸 수 있는 생활비 한도</span><strong style="color:${livingLimit >= 0 ? "var(--mint)" : "var(--coral)"};">${won(livingLimit)}</strong></div>`;
     } else {
-      goalSummary.innerHTML = `위에서 <strong>월급 금액</strong>을 입력하면 고정지출을 뺀 <strong>추천 목표 지출</strong>과 <strong>예상 저축액</strong>을 자동으로 계산해 드려요.`;
+      goalSummary.innerHTML = `월급과 목표 저축을 입력하고 <strong>저장</strong>하면 이번 달 쓸 수 있는 생활비 한도가 자동으로 계산돼요.`;
     }
   }
 
@@ -2124,7 +2132,14 @@ function switchTab(tab, skipHistory = false) {
   document.querySelectorAll(".nav-item").forEach(btn => {
     btn.classList.toggle("active", btn.dataset.tab === tab);
   });
+  updateFabVisibility();
   renderAll();
+}
+
+function updateFabVisibility() {
+  const fab = document.getElementById("main-fab");
+  if (!fab) return;
+  fab.style.display = state.currentTab === "settings" ? "none" : "grid";
 }
 
 function openSearchTab() {
@@ -2587,55 +2602,43 @@ function handlePermissionAction(kind) {
   else window.AndroidBridge.requestRuntimePermissions();
 }
 
-function saveBudgetGoal() {
-  const raw = String(document.getElementById("input-monthly-budget").value || "").replace(/[^0-9]/g, "");
-  const val = parseInt(raw, 10);
-  if (!val || val < 10000) {
-    showToast("10,000원 이상의 목표 지출 금액을 입력해 주세요");
-    return;
-  }
-  saveSettingsPatch({ monthlyBudget: val });
+function saveFinanceGoals() {
+  const rawSal = String((document.getElementById("input-monthly-salary") || {}).value || "").replace(/[^0-9]/g, "");
+  const rawSav = String((document.getElementById("input-savings-goal") || {}).value || "").replace(/[^0-9]/g, "");
+  const sal = rawSal ? parseInt(rawSal, 10) : 0;
+  const sav = rawSav ? parseInt(rawSav, 10) : 0;
+  saveSettingsPatch({ monthlySalary: sal, savingsGoal: sav });
+  const autoAdded = ensureAutoMonthlySalaryRecord(true);
   renderAll();
-  showToast(`목표 지출 금액이 ${won(val)}으로 저장되었어요 🎯`);
+  if (sal > 0 && sav > 0) {
+    showToast(autoAdded
+      ? `월급 ${won(sal)} 기록 & 목표 저축 ${won(sav)} 저장 완료 💰`
+      : `월급 ${won(sal)} · 목표 저축 ${won(sav)} 저장 완료 🎯`);
+  } else if (sal > 0) {
+    showToast(autoAdded
+      ? `월급 ${won(sal)} 저장 & 이번 달 수입에 자동 기록했어요 💰`
+      : `월급 ${won(sal)} 저장 완료 💰`);
+  } else if (sav > 0) {
+    showToast(`목표 저축 ${won(sav)} 저장 완료 🎯`);
+  } else {
+    showToast("월급·목표 저축 설정을 초기화했어요");
+  }
+}
+
+function saveBudgetGoal() {
+  saveFinanceGoals();
 }
 
 function saveMonthlySalary() {
-  const raw = String(document.getElementById("input-monthly-salary").value || "").replace(/[^0-9]/g, "");
-  const val = raw ? parseInt(raw, 10) : 0;
-  saveSettingsPatch({ monthlySalary: val });
-  const autoAdded = ensureAutoMonthlySalaryRecord(true);
-  renderAll();
-  if (val > 0) {
-    showToast(autoAdded
-      ? `월급 ${won(val)} 저장 & 이번 달 수입에 자동 기록했어요 💰`
-      : `월급 ${won(val)} 저장 완료 · 매월 ${getCycleStartDay()}일 자동 수입으로 기록돼요 💰`);
-  } else {
-    showToast("월급 설정을 초기화했어요");
-  }
+  saveFinanceGoals();
 }
 
 function saveSavingsGoal() {
-  const raw = String(document.getElementById("input-savings-goal").value || "").replace(/[^0-9]/g, "");
-  const val = raw ? parseInt(raw, 10) : 0;
-  saveSettingsPatch({ savingsGoal: val });
-  renderAll();
-  showToast(val > 0 ? `월 목표 저축 금액이 ${won(val)}으로 저장되었어요 🎯` : "목표 저축 금액 설정을 해제했어요");
+  saveFinanceGoals();
 }
 
 function applyRecommendedBudget() {
-  const salaryVal = Math.max(0, Number(state.settings.monthlySalary || 0));
-  if (salaryVal <= 0) {
-    showToast("먼저 위에서 월급 금액을 입력해 저장해 주세요");
-    const el = document.getElementById("input-monthly-salary");
-    if (el) el.focus();
-    return;
-  }
-  const fixedSummary = getFixedSummaryForMonth(state.viewYear, state.viewMonth);
-  const savingsVal = Math.max(0, Number(state.settings.savingsGoal || 0));
-  const rec = Math.max(10000, salaryVal - fixedSummary.totalAmount - savingsVal);
-  saveSettingsPatch({ monthlyBudget: rec });
-  renderAll();
-  showToast(`목표 지출 금액을 ${won(rec)}으로 자동 맞췄어요 ✨`);
+  saveFinanceGoals();
 }
 
 /* =========================================================
@@ -3008,12 +3011,68 @@ window.onNativeBackupJsonLoaded = function (jsonText) {
   restoreTransactionsFromJsonText(jsonText);
 };
 
+let lastUpdateCheckAt = 0;
+let detectedRemoteVersion = "";
+let dismissedRemoteVersion = "";
+
+async function checkForAppUpdate(force = false) {
+  const now = Date.now();
+  if (!force && now - lastUpdateCheckAt < 30000) return;
+  lastUpdateCheckAt = now;
+  try {
+    const res = await fetch(`${REMOTE_VERSION_URL}?t=${now}`, { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    const remoteVer = String((data && data.version) || "").trim();
+    if (!remoteVer || remoteVer === APP_UI_VERSION) {
+      hideUpdatePushBanner();
+      return;
+    }
+    detectedRemoteVersion = remoteVer;
+    if (remoteVer === dismissedRemoteVersion) return;
+    showUpdatePushBanner(remoteVer, data.summary || "터치하면 최신 화면이 바로 적용돼요");
+  } catch (_) {
+    // 오프라인이거나 네트워크 일시 오류 시 조용히 무시
+  }
+}
+
+function showUpdatePushBanner(version, summary) {
+  const banner = document.getElementById("update-available-banner");
+  if (!banner) return;
+  const titleEl = document.getElementById("update-push-title");
+  const descEl = document.getElementById("update-push-desc");
+  if (titleEl) titleEl.textContent = `🚀 새 업데이트 (${version}) 준비됨`;
+  if (descEl) descEl.textContent = summary;
+  banner.style.display = "flex";
+}
+
+function hideUpdatePushBanner() {
+  const banner = document.getElementById("update-available-banner");
+  if (banner) banner.style.display = "none";
+}
+
+function dismissUpdatePushBanner() {
+  dismissedRemoteVersion = detectedRemoteVersion;
+  hideUpdatePushBanner();
+}
+
+function applyDetectedUpdate() {
+  hideUpdatePushBanner();
+  reloadLatestAppUi();
+}
+
 function reloadLatestAppUi() {
   if (isNative() && window.AndroidBridge.reloadLatestUi) {
     showToast("최신 화면을 불러오는 중...");
     window.AndroidBridge.reloadLatestUi();
   } else {
-    location.reload();
+    try {
+      const url = new URL(location.href);
+      url.searchParams.set("v", String(Date.now()));
+      location.replace(url.toString());
+    } catch (_) {
+      location.reload();
+    }
   }
 }
 
@@ -3119,6 +3178,7 @@ function initWebHistoryBackGuard() {
 window.onNativeLedgerUpdated = function () {
   loadData();
   renderAll();
+  checkForAppUpdate(false);
 };
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -3126,6 +3186,7 @@ document.addEventListener("DOMContentLoaded", () => {
   loadData();
   syncViewToActiveCycle();
   ensureAutoMonthlySalaryRecord(false);
+  updateFabVisibility();
   renderAll();
   initWebHistoryBackGuard();
   const modalAmt = document.getElementById("modal-amount");
@@ -3138,8 +3199,16 @@ document.addEventListener("DOMContentLoaded", () => {
       autoAcc.dataset.userTouched = "1";
     });
   }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      checkForAppUpdate(false);
+    }
+  });
+  window.addEventListener("focus", () => checkForAppUpdate(false));
   setTimeout(() => {
     checkAutoRestoreOffer();
     openUpdateNoticeModal(false);
+    checkForAppUpdate(true);
   }, 280);
+  setInterval(() => checkForAppUpdate(false), 300000);
 });

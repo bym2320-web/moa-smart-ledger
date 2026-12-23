@@ -12,6 +12,19 @@
 </head>
 <body>
 
+  <!-- 새 업데이트 자동 감지 상단 푸시 알림 바 -->
+  <div id="update-available-banner" class="update-push-banner" style="display:none;" onclick="applyDetectedUpdate()">
+    <div class="update-push-left">
+      <span class="update-push-dot"></span>
+      <div class="update-push-text">
+        <div id="update-push-title" class="update-push-title">새 업데이트가 준비됐어요</div>
+        <div id="update-push-desc" class="update-push-desc">터치하면 최신 화면이 바로 적용돼요</div>
+      </div>
+    </div>
+    <button type="button" class="update-push-btn" onclick="event.stopPropagation(); applyDetectedUpdate()">업데이트</button>
+    <button type="button" class="update-push-close" onclick="event.stopPropagation(); dismissUpdatePushBanner()" aria-label="닫기">✕</button>
+  </div>
+
   <!-- 실시간 휴대폰 알람 푸시 배너 (웹 미리보기용) -->
   <div id="push-banner" class="push-banner" onclick="onClickPushBanner()">
     <img src="icon-192.png" alt="똑똑가계부" class="push-icon" />
@@ -58,15 +71,15 @@
     <main id="view-home" class="view-section active">
       <section class="glass-card hero-card">
         <div class="hero-label">
-          <span>남은 목표 지출</span>
+          <span id="hero-main-label">이번 달 남은 생활비</span>
           <button type="button" id="hero-cycle-pill" class="cycle-badge-btn" onclick="openPaydayModal()">📅 1일 기준</button>
         </div>
-        <div id="hero-budget-remain-lg" class="hero-balance">1,500,000원</div>
+        <div id="hero-budget-remain-lg" class="hero-balance">0원</div>
 
         <div class="hero-top-budget">
           <div class="budget-row">
-            <span id="budget-summary-left">목표 1,500,000원 중 <strong>0%</strong> 사용</span>
-            <button type="button" id="budget-summary-right" class="budget-edit-link" onclick="switchTab('settings')">목표 변경 ›</button>
+            <span id="budget-summary-left">생활비 한도 0원 중 <strong>0%</strong> 사용</span>
+            <button type="button" id="budget-summary-right" class="budget-edit-link" onclick="switchTab('settings')">목표 설정 ›</button>
           </div>
           <div class="progress-track">
             <div id="budget-progress-fill" class="progress-fill" style="width: 0%"></div>
@@ -305,83 +318,56 @@
       </div>
     </section>
 
-    <!-- 4. 설정 뷰 (깔끔한 핵심 + 접이식 아코디언) -->
+    <!-- 4. 설정 뷰 (초간결 다이어트 레이아웃) -->
     <section id="view-settings" class="view-section">
-      <!-- 핵심 1: 월급 · 목표 금액 통합 카드 -->
-      <div class="glass-card">
+      <!-- 핵심 1: 월급 · 목표 저축 통합 카드 -->
+      <div class="glass-card settings-main-card">
         <div class="settings-card-head">
-          <h2 class="section-title">💰 월급 · 목표 금액</h2>
+          <h2 class="section-title">💰 월급 · 목표 저축</h2>
           <span id="settings-cycle-badge" class="status-pill">매월 1일</span>
         </div>
 
         <div class="two-col-fields">
           <div>
-            <label class="field-label" for="settings-cycle-day" style="margin-top:4px;">월급날 (기준일)</label>
+            <label class="field-label" for="input-monthly-salary" style="margin-top:4px;">월급 (자동 수입)</label>
+            <input id="input-monthly-salary" type="text" inputmode="numeric" class="field-input" placeholder="3,000,000" oninput="formatAmountInput(this)" />
+          </div>
+          <div>
+            <label class="field-label" for="input-savings-goal" style="margin-top:4px;">목표 저축 금액</label>
+            <input id="input-savings-goal" type="text" inputmode="numeric" class="field-input" placeholder="1,000,000" oninput="formatAmountInput(this)" />
+          </div>
+        </div>
+
+        <div class="two-col-fields" style="margin-top:2px;">
+          <div>
+            <label class="field-label" for="settings-cycle-day">월급날 (기준일)</label>
             <select id="settings-cycle-day" class="field-select" onchange="saveCycleStartDay(this.value)"></select>
           </div>
           <div>
-            <label class="field-label" for="input-monthly-salary" style="margin-top:4px;">월급 (매달 자동 수입)</label>
-            <div style="display:flex;gap:6px;">
-              <input id="input-monthly-salary" type="text" inputmode="numeric" class="field-input" placeholder="3,000,000" oninput="formatAmountInput(this)" />
-              <button class="btn-mint-sm" style="padding:9px 11px;" onclick="saveMonthlySalary()">저장</button>
-            </div>
+            <label class="field-label" for="settings-start-date">가계부 시작일 (선택)</label>
+            <input id="settings-start-date" type="date" class="field-input date-input" onchange="saveLedgerStartDate(this.value)" />
           </div>
         </div>
 
-        <div class="quick-day-chips">
-          <button type="button" class="cat-chip" data-quick-day="1" onclick="saveCycleStartDay(1)">1일</button>
-          <button type="button" class="cat-chip" data-quick-day="10" onclick="saveCycleStartDay(10)">10일</button>
-          <button type="button" class="cat-chip" data-quick-day="15" onclick="saveCycleStartDay(15)">15일</button>
-          <button type="button" class="cat-chip" data-quick-day="25" onclick="saveCycleStartDay(25)">25일</button>
-        </div>
-
-        <label class="field-label" for="settings-start-date" style="margin-top:12px;">가계부 시작일 (중간 시작 시 이전 겹침 제외 · 선택)</label>
-        <div class="start-date-row">
-          <input id="settings-start-date" type="date" class="field-input date-input" onchange="saveLedgerStartDate(this.value)" />
-          <button type="button" class="btn-outline-sm" onclick="clearLedgerStartDate()">해제</button>
-        </div>
-        <div class="quick-day-chips" style="margin-top:7px;">
-          <button type="button" class="cat-chip" onclick="setLedgerStartToCurrentPayday()">이번 월급날부터</button>
-          <button type="button" class="cat-chip" onclick="setLedgerStartToToday()">오늘부터</button>
+        <div class="settings-action-row">
+          <div class="settings-inline-links">
+            <button type="button" class="text-link-btn" onclick="setLedgerStartToCurrentPayday()">월급날부터 시작</button>
+            <span class="settings-dot-sep">·</span>
+            <button type="button" class="text-link-btn muted" onclick="clearLedgerStartDate()">시작일 해제</button>
+          </div>
+          <button type="button" class="btn-mint-sm" onclick="saveFinanceGoals()">저장</button>
         </div>
 
         <div id="settings-cycle-preview" class="cycle-preview-box">현재 기간: 2026.12.01 ~ 2026.12.31</div>
-        <div id="settings-salary-calc-box" class="salary-calc-card" style="display:none;"></div>
-
-        <div class="settings-divider"></div>
-
-        <div class="settings-card-head" style="margin-bottom:6px;">
-          <span class="setting-title">🎯 목표 금액</span>
-          <button type="button" id="btn-auto-fill-budget" class="btn-outline-sm" style="padding:5px 9px;font-size:11px;" onclick="applyRecommendedBudget()">월급 기준 자동 맞춤</button>
-        </div>
-
-        <label class="field-label" for="input-monthly-budget" style="margin-top:4px;">목표 지출 금액 (생활비 한도)</label>
-        <div style="display:flex;gap:6px;">
-          <input id="input-monthly-budget" type="text" inputmode="numeric" class="field-input" value="1,500,000" oninput="formatAmountInput(this)" />
-          <button class="btn-mint-sm" onclick="saveBudgetGoal()">저장</button>
-        </div>
-
-        <label class="field-label" for="input-savings-goal">목표 저축 금액 (선택)</label>
-        <div style="display:flex;gap:6px;">
-          <input id="input-savings-goal" type="text" inputmode="numeric" class="field-input" placeholder="예: 1,000,000" oninput="formatAmountInput(this)" />
-          <button class="btn-mint-sm" onclick="saveSavingsGoal()">저장</button>
-        </div>
-
         <div id="settings-goal-summary" class="goal-summary-box"></div>
       </div>
 
-      <!-- 핵심 2: 화면 테마 컴팩트 선택 -->
-      <div class="glass-card compact-card">
-        <div class="settings-card-head" style="margin-bottom:8px;">
-          <h2 class="section-title">🎨 화면 테마</h2>
-        </div>
-        <div class="theme-mode-grid">
-          <button id="theme-opt-dark" type="button" class="theme-mode-card compact active" onclick="setTheme('dark')">
-            <span class="theme-mode-name">🌙 다크 모드</span>
-          </button>
-          <button id="theme-opt-light" type="button" class="theme-mode-card compact" onclick="setTheme('light')">
-            <span class="theme-mode-name">☀️ 일반 모드</span>
-          </button>
+      <!-- 핵심 2: 화면 테마 1줄 슬림 선택 -->
+      <div class="glass-card theme-slim-card">
+        <span class="setting-title">🎨 화면 테마</span>
+        <div class="theme-seg-group">
+          <button id="theme-opt-dark" type="button" class="theme-seg-btn active" onclick="setTheme('dark')">🌙 다크</button>
+          <button id="theme-opt-light" type="button" class="theme-seg-btn" onclick="setTheme('light')">☀️ 일반</button>
         </div>
       </div>
 
@@ -389,20 +375,20 @@
       <details id="accordion-automation" class="glass-card settings-accordion">
         <summary class="accordion-summary">
           <div class="accordion-left">
-            <span class="accordion-title">⚡ 카드 자동 감지 · 알림 권한</span>
-            <span id="settings-perm-summary" class="accordion-badge ok">설정 완료</span>
+            <span class="accordion-title">⚡ 카드 자동 감지 · 권한</span>
+            <span id="settings-perm-summary" class="accordion-badge ok">완료</span>
           </div>
           <span class="accordion-chevron">▾</span>
         </summary>
         <div class="accordion-body">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-            <span class="setting-desc">자동화 기능 켜기/끄기</span>
+            <span class="setting-desc">자동화 기능</span>
             <span id="env-mode-badge" class="status-pill">연동 준비</span>
           </div>
           <div class="setting-item">
             <div>
               <div class="setting-title">결제 시 메모 입력 팝업</div>
-              <div class="setting-desc">카드 결제 감지 시 팝업으로 확인 후 저장</div>
+              <div class="setting-desc">카드 결제 감지 시 확인 팝업</div>
             </div>
             <label class="switch">
               <input id="toggle-auto-popup" type="checkbox" checked onchange="saveSettingsPatch({autoPopupEnabled: this.checked})" />
@@ -411,8 +397,8 @@
           </div>
           <div class="setting-item">
             <div>
-              <div class="setting-title">결제 동시 푸시 알림</div>
-              <div class="setting-desc">카드 사용 즉시 상단 알림 발송</div>
+              <div class="setting-title">결제 푸시 알림</div>
+              <div class="setting-desc">카드 사용 즉시 상단 알림</div>
             </div>
             <label class="switch">
               <input id="toggle-push-alert" type="checkbox" checked onchange="saveSettingsPatch({pushAlertEnabled: this.checked})" />
@@ -431,7 +417,7 @@
           </div>
 
           <div class="settings-divider"></div>
-          <div class="setting-desc" style="margin-bottom:4px;font-weight:700;">휴대폰 필수 권한 (3가지)</div>
+          <div class="setting-desc" style="margin-bottom:4px;font-weight:700;">휴대폰 필수 권한</div>
           <div class="setting-item">
             <div>
               <div class="setting-title">1. 알림 접근 권한</div>
@@ -460,8 +446,8 @@
       <details id="accordion-backup" class="glass-card settings-accordion">
         <summary class="accordion-summary">
           <div class="accordion-left">
-            <span class="accordion-title">💾 데이터 백업 · 복원</span>
-            <span id="settings-backup-badge" class="accordion-badge">자동 백업 ON</span>
+            <span class="accordion-title">💾 백업 · 복원</span>
+            <span id="settings-backup-badge" class="accordion-badge">자동 ON</span>
           </div>
           <span class="accordion-chevron">▾</span>
         </summary>
@@ -469,7 +455,7 @@
           <div class="setting-item" style="padding-top:4px;">
             <div>
               <div class="setting-title">휴대폰 자동 백업</div>
-              <div id="auto-backup-status-desc" class="setting-desc">다운로드/MOA_Ledger 폴더에 자동 보관</div>
+              <div id="auto-backup-status-desc" class="setting-desc">다운로드/MOA_Ledger에 자동 보관</div>
             </div>
             <label class="switch">
               <input id="toggle-auto-backup" type="checkbox" checked onchange="toggleAutoBackup(this.checked)" />
@@ -477,22 +463,23 @@
             </label>
           </div>
 
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px;">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
             <button class="btn-mint-sm" style="padding:10px 8px;" onclick="runAutoBackupNow()">⚡ 지금 백업</button>
             <button class="btn-secondary" style="padding:10px 8px;font-size:12.5px;" onclick="restoreFromAutoBackup()">🔄 자동 복원</button>
           </div>
 
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
-            <button class="btn-outline-sm" style="padding:10px 8px;" onclick="exportJsonBackup()">📦 파일 내보내기</button>
-            <button class="btn-outline-sm" style="padding:10px 8px;" onclick="triggerImportJsonBackup()">📥 파일 불러오기</button>
+          <div class="settings-file-links">
+            <button type="button" class="text-link-btn muted" onclick="exportJsonBackup()">파일로 내보내기</button>
+            <span class="settings-dot-sep">·</span>
+            <button type="button" class="text-link-btn muted" onclick="triggerImportJsonBackup()">파일에서 불러오기</button>
           </div>
           <input id="import-json-input" type="file" accept=".json,application/json,text/plain,*/*" style="display:none;" onchange="importJsonBackup(event)" />
         </div>
       </details>
 
-      <!-- 하단 미니 버전 바 -->
+      <!-- 하단 미니 버전 바 (혹시 모를 상황 대비 수동 새로고침 유지) -->
       <div class="settings-footer-bar">
-        <span id="ui-version-desc" class="settings-footer-ver">똑똑가계부 v1.0.11</span>
+        <span id="ui-version-desc" class="settings-footer-ver">똑똑가계부 v1.0.12</span>
         <div style="display:flex;gap:6px;">
           <button class="btn-outline-sm" style="padding:6px 10px;font-size:11.5px;" onclick="openUpdateNoticeModal(true)">공지</button>
           <button class="btn-outline-sm" style="padding:6px 10px;font-size:11.5px;" onclick="reloadLatestAppUi()">새로고침</button>
@@ -501,8 +488,8 @@
     </section>
   </div>
 
-  <!-- 우측 하단 빠른 추가 FAB -->
-  <button class="fab" onclick="onFabClick()" aria-label="내역 추가">+</button>
+  <!-- 우측 하단 빠른 추가 FAB (설정 탭에서는 자동 숨김) -->
+  <button id="main-fab" class="fab" onclick="onFabClick()" aria-label="내역 추가">+</button>
 
   <!-- 하단 네비게이션 -->
   <nav class="bottom-nav">

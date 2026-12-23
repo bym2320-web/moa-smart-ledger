@@ -288,7 +288,7 @@ class MainActivity : AppCompatActivity() {
         if (isNetworkConnected()) {
             usingFallback = false
             webView.settings.cacheMode = WebSettings.LOAD_NO_CACHE
-            webView.loadUrl("$REMOTE_UI_URL?v=${System.currentTimeMillis() / 60000}")
+            webView.loadUrl("$REMOTE_UI_URL?v=${System.currentTimeMillis()}")
         } else {
             loadLocalFallback()
         }
